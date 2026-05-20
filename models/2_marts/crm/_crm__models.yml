@@ -1,0 +1,616 @@
+version: 2
+
+models:
+
+  # ====================================================================
+  # CUSTOMER ANALYTICS - couche gold / domaine crm
+  # Pipeline :
+  #   fct_customer_metrics (base)
+  #     ├── agg_customer_rfm
+  #     ├── agg_customer_abc
+  #     ├── agg_customer_vip       (joint dim_stores pour la géo)
+  #     ├── agg_customer_churn     (utilise rfm + vip)
+  #     ├── fct_customer_cltv      (utilise rfm + vip)
+  #     └── agg_customer_retention_cohort (cohort triangle)
+  # ====================================================================
+
+  - name: fct_customer_metrics
+    description: |
+      **Fait base client - couche gold / crm**.
+
+      Grain : 1 ligne par `customer_key`. Calcule les métriques RFM
+      (recency, frequency, monetary) brutes + cycle de vie, panier
+      moyen, fréquence de commande annualisée, statut churn binaire.
+
+      Base de toutes les segmentations clients en aval.
+    config:
+      tags: ["gold", "mart", "domain:crm", "kimball:fact", "customer_analytics"]
+    meta:
+      medallion_layer: gold
+      owner: "crm-team@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+      grain: "1 ligne = 1 customer_key (avec au moins 1 achat)"
+      slack_channel: "#data-alerts-crm"
+    columns:
+      - name: customer_key
+        description: "FK -> `dim_customers.customer_key`. PK."
+        data_type: string
+        data_tests: [ not_null, unique ]
+      - name: first_order_date
+        description: "Date du 1er achat (= date d'acquisition)."
+        data_type: date
+      - name: last_order_date
+        description: "Date du dernier achat. Recency = `current_date() - last_order_date`."
+        data_type: date
+      - name: customer_age_days
+        description: "Nombre de jours depuis `first_order_date`."
+        data_type: int64
+      - name: days_since_last_order
+        description: "Recency : nombre de jours depuis `last_order_date`."
+        data_type: int64
+      - name: customer_lifespan_days
+        description: "Étendue d'activité (`last_order_date - first_order_date + 1`)."
+        data_type: int64
+      - name: total_orders
+        description: "Nombre total de tickets uniques (frequency lifetime)."
+        data_type: int64
+      - name: orders_ytd
+        description: "Tickets uniques depuis `analysis_start_date`."
+        data_type: int64
+      - name: total_revenue_eur
+        description: "CA TTC EUR lifetime (monetary lifetime)."
+        data_type: numeric
+      - name: revenue_ytd_eur
+        description: "CA TTC EUR YTD."
+        data_type: numeric
+      - name: total_units_purchased
+        description: "Unités totales achetées."
+        data_type: int64
+      - name: total_units_returned
+        description: "Unités totales retournées."
+        data_type: int64
+      - name: total_lines
+        description: "Somme des `line_count` des tickets (= total lignes article)."
+        data_type: int64
+      - name: distinct_stores_visited
+        description: "Nombre de magasins distincts visités."
+        data_type: int64
+      - name: preferred_store_key
+        description: "Magasin le plus visité (mode via `approx_top_count`)."
+        data_type: string
+      - name: orders_last_12m
+        description: "Tickets uniques sur 12 mois glissants (frequency RFM)."
+        data_type: int64
+      - name: revenue_last_12m_eur
+        description: "CA TTC sur 12 mois glissants (monetary RFM)."
+        data_type: numeric
+      - name: distinct_products_purchased
+        description: "Nombre de produits distincts achetés (variété)."
+        data_type: int64
+      - name: avg_basket_value_eur
+        description: "Panier moyen TTC EUR (`total_revenue / total_orders`)."
+        data_type: float64
+      - name: avg_basket_units
+        description: "Unités moyennes par panier."
+        data_type: float64
+      - name: order_frequency_per_year
+        description: "Commandes par an annualisées (`total_orders * 365 / lifespan`)."
+        data_type: float64
+      - name: customer_return_rate
+        description: "Taux de retour client (`units_returned / units_purchased`)."
+        data_type: float64
+      - name: is_churned
+        description: "TRUE si `days_since_last_order > var('churn_window_days')`."
+        data_type: bool
+      - name: dotsoft_customer_id
+        description: "Business key Dotsoft (jointure `dim_customers`)."
+        data_type: int64
+      - name: marketing_optin_status
+        description: "Statut opt-in marketing agrégé."
+        data_type: string
+      - name: country
+        description: "Pays client."
+        data_type: string
+      - name: postal_code
+        description: "Code postal client."
+        data_type: string
+      - name: city
+        description: "Ville client."
+        data_type: string
+      - name: department
+        description: "Département."
+        data_type: string
+      - name: language_code
+        description: "Langue."
+        data_type: string
+      - name: age_years
+        description: "Âge en années."
+        data_type: int64
+      - name: civilite_court
+        description: "Civilité courte."
+        data_type: string
+      - name: dotsoft_segment
+        description: "Segment commercial Dotsoft (référentiel POS)."
+        data_type: string
+      - name: first_seen_date
+        description: "Date de création du compte (= partition `dim_customers`)."
+        data_type: date
+      - name: fct_built_at
+        description: "Audit : timestamp de matérialisation."
+        data_type: timestamp
+
+  - name: agg_customer_rfm
+    description: |
+      **Segmentation RFM client 5x5 + libellés segments** - couche gold / crm.
+
+      Grain : 1 ligne par `customer_key`. NTILE(5) sur recency (inversé),
+      frequency, monetary. Le `rfm_segment` mappe la cellule RFM vers un
+      libellé business standard (Champions / Loyal / At Risk / Lost / ...).
+    config:
+      tags: ["gold", "mart", "domain:crm", "aggregation", "customer_analytics"]
+    meta:
+      medallion_layer: gold
+      owner: "crm-team@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+      grain: "1 ligne = 1 customer_key avec total_orders > 0"
+    columns:
+      - name: customer_key
+        description: "FK -> `dim_customers.customer_key`. PK."
+        data_type: string
+        data_tests: [ not_null, unique ]
+      - name: days_since_last_order
+        description: "Recency en jours."
+        data_type: int64
+      - name: orders_last_12m
+        description: "Frequency : tickets sur 12 mois glissants."
+        data_type: int64
+      - name: revenue_last_12m_eur
+        description: "Monetary : CA sur 12 mois glissants."
+        data_type: numeric
+      - name: total_revenue_eur
+        description: "CA lifetime EUR."
+        data_type: numeric
+      - name: total_orders
+        description: "Frequency lifetime."
+        data_type: int64
+      - name: avg_basket_value_eur
+        description: "Panier moyen EUR."
+        data_type: float64
+      - name: is_churned
+        description: "Flag churn (cf. var `churn_window_days`)."
+        data_type: bool
+      - name: country
+        description: "Pays."
+        data_type: string
+      - name: city
+        description: "Ville."
+        data_type: string
+      - name: postal_code
+        description: "Code postal."
+        data_type: string
+      - name: marketing_optin_status
+        description: "Opt-in marketing."
+        data_type: string
+      - name: r_score
+        description: "Score Recency (1-5, 5 = très récent)."
+        data_type: int64
+      - name: f_score
+        description: "Score Frequency (1-5, 5 = très fréquent)."
+        data_type: int64
+      - name: m_score
+        description: "Score Monetary (1-5, 5 = gros panier)."
+        data_type: int64
+      - name: rfm_cell
+        description: "Cellule RFM concaténée (ex: `544`, `211`)."
+        data_type: string
+      - name: rfm_segment
+        description: |
+          Libellé business du segment : `CHAMPIONS`, `LOYAL`,
+          `POTENTIAL_LOYAL`, `NEW`, `PROMISING`, `NEED_ATTENTION`,
+          `ABOUT_TO_SLEEP`, `AT_RISK`, `CANNOT_LOSE`, `HIBERNATING`,
+          `LOST`, `OTHER`.
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["CHAMPIONS", "LOYAL", "POTENTIAL_LOYAL", "NEW", "PROMISING",
+                       "NEED_ATTENTION", "ABOUT_TO_SLEEP", "AT_RISK", "CANNOT_LOSE",
+                       "HIBERNATING", "LOST", "OTHER"]
+      - name: agg_built_at
+        description: "Audit : timestamp de matérialisation."
+        data_type: timestamp
+
+  - name: agg_customer_abc
+    description: |
+      **Segmentation ABC client (Pareto 80/20)** - couche gold / crm.
+
+      Symétrique de `agg_product_abc` côté client : `is_pareto_validated`
+      répond à "20% des clients = 80% du CA YTD ?".
+    config:
+      tags: ["gold", "mart", "domain:crm", "aggregation", "customer_analytics"]
+    meta:
+      medallion_layer: gold
+      owner: "crm-team@ikks.com"
+      tier: "tier-2"
+      contains_pii: false
+      grain: "1 ligne = 1 customer_key avec revenue_ytd_eur > 0"
+    columns:
+      - name: customer_key
+        description: "PK."
+        data_type: string
+        data_tests: [ not_null, unique ]
+      - name: country
+        description: "Pays client."
+        data_type: string
+      - name: city
+        description: "Ville."
+        data_type: string
+      - name: postal_code
+        description: "Code postal."
+        data_type: string
+      - name: marketing_optin_status
+        description: "Opt-in marketing."
+        data_type: string
+      - name: revenue_ytd_eur
+        description: "CA YTD pour ce client."
+        data_type: numeric
+      - name: orders_ytd
+        description: "Tickets YTD."
+        data_type: int64
+      - name: total_orders
+        description: "Tickets lifetime."
+        data_type: int64
+      - name: revenue_rank
+        description: "Rang du client par CA YTD décroissant."
+        data_type: int64
+      - name: total_customers
+        description: "Nombre total de clients actifs YTD."
+        data_type: int64
+      - name: cumulative_revenue_eur
+        description: "Cumul du CA YTD jusqu'à ce client."
+        data_type: numeric
+      - name: total_revenue_ytd_eur
+        description: "CA total YTD tous clients."
+        data_type: numeric
+      - name: cumulative_revenue_pct
+        description: "% du CA total cumulé au rang de ce client."
+        data_type: float64
+      - name: customer_rank_pct
+        description: "Position relative du client (`rank / total_customers`)."
+        data_type: float64
+      - name: abc_class
+        description: "`A` (top 80%) / `B` (80-95%) / `C` (95-100%)."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["A", "B", "C"]
+      - name: customers_in_class_a
+        description: "Nombre de clients en classe A."
+        data_type: int64
+      - name: pct_customers_to_80
+        description: "Fraction des clients faisant 80% du CA. Pareto idéal = 0.20."
+        data_type: float64
+      - name: is_pareto_validated
+        description: "TRUE si <= 20% des clients font 80% du CA."
+        data_type: bool
+      - name: agg_built_at
+        description: "Audit."
+        data_type: timestamp
+
+  - name: agg_customer_vip
+    description: |
+      **Identification VIP et concentration géographique** - couche gold / crm.
+
+      Découpe la base en 4 tiers (`vip_tier`) basés sur les percentiles
+      CA YTD :
+        - VIP_PLATINUM : top 5% (`var('vip_platinum_percentile')`)
+        - VIP_GOLD     : top 5-15% (`vip_gold_percentile`)
+        - VIP_SILVER   : top 15-30% (`vip_silver_percentile`)
+        - REGULAR      : 30-100%
+
+      Joint `dim_stores` sur `preferred_store_key` pour exposer la
+      géographie du store préféré (utilisée pour les analyses de
+      concentration géo VIP).
+    config:
+      tags: ["gold", "mart", "domain:crm", "aggregation", "customer_analytics"]
+    meta:
+      medallion_layer: gold
+      owner: "crm-team@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+      grain: "1 ligne = 1 customer_key avec revenue_ytd_eur > 0"
+    columns:
+      - name: customer_key
+        description: "PK."
+        data_type: string
+        data_tests: [ not_null, unique ]
+      - name: preferred_store_key
+        description: "Magasin préféré (mode)."
+        data_type: string
+      - name: revenue_ytd_eur
+        description: "CA YTD."
+        data_type: numeric
+      - name: total_revenue_eur
+        description: "CA lifetime."
+        data_type: numeric
+      - name: total_orders
+        description: "Tickets lifetime."
+        data_type: int64
+      - name: orders_ytd
+        description: "Tickets YTD."
+        data_type: int64
+      - name: avg_basket_value_eur
+        description: "Panier moyen."
+        data_type: float64
+      - name: days_since_last_order
+        description: "Recency."
+        data_type: int64
+      - name: customer_country
+        description: "Pays client."
+        data_type: string
+      - name: customer_city
+        description: "Ville client."
+        data_type: string
+      - name: postal_code
+        description: "Code postal client."
+        data_type: string
+      - name: department
+        description: "Département client."
+        data_type: string
+      - name: is_churned
+        description: "Flag churn."
+        data_type: bool
+      - name: marketing_optin_status
+        description: "Opt-in marketing."
+        data_type: string
+      - name: revenue_percentile_inv
+        description: "Percentile inversé (0 = top). Sert au seuillage VIP."
+        data_type: float64
+      - name: vip_tier
+        description: "Tier VIP : `VIP_PLATINUM` / `VIP_GOLD` / `VIP_SILVER` / `REGULAR`."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["VIP_PLATINUM", "VIP_GOLD", "VIP_SILVER", "REGULAR"]
+      - name: preferred_store_banner
+        description: "Enseigne du store préféré."
+        data_type: string
+      - name: preferred_store_city
+        description: "Ville du store préféré."
+        data_type: string
+      - name: preferred_store_region
+        description: "Région du store préféré."
+        data_type: string
+      - name: preferred_store_macro_region
+        description: "Macro-région du store préféré."
+        data_type: string
+      - name: preferred_store_country
+        description: "Pays du store préféré."
+        data_type: string
+      - name: preferred_channel
+        description: "Canal de vente du store préféré (`physique`, `web`, ...)."
+        data_type: string
+      - name: is_vip
+        description: "TRUE si vip_tier != 'REGULAR'."
+        data_type: bool
+      - name: agg_built_at
+        description: "Audit."
+        data_type: timestamp
+
+  - name: fct_customer_cltv
+    description: |
+      **Customer Lifetime Value** - couche gold / crm.
+
+      Modèle déterministe (pas BG/NBD) lisible en SQL :
+        predicted_cltv = avg_basket * order_frequency_per_year
+                         * base_lifespan_years * lifespan_multiplier
+
+      `lifespan_multiplier` est modulé par le statut churn et le tier VIP
+      (1.5 pour PLATINUM, 1.2 pour GOLD, 0.2 si churné, sinon 1.0).
+
+      Pour un CLTV bayésien (BG/NBD + Gamma-Gamma), à implémenter via
+      BQML ou notebook Vertex - hors scope ici.
+    config:
+      tags: ["gold", "mart", "domain:crm", "kimball:fact", "customer_analytics"]
+    meta:
+      medallion_layer: gold
+      owner: "crm-team@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+      grain: "1 ligne = 1 customer_key avec total_revenue_eur > 0"
+    columns:
+      - name: customer_key
+        description: "PK."
+        data_type: string
+        data_tests: [ not_null, unique ]
+      - name: historical_cltv_eur
+        description: "CA historique total EUR (= `total_revenue_eur`)."
+        data_type: numeric
+      - name: total_orders
+        description: "Tickets lifetime."
+        data_type: int64
+      - name: customer_lifespan_days
+        description: "Étendue d'activité."
+        data_type: int64
+      - name: avg_basket_value_eur
+        description: "Panier moyen."
+        data_type: float64
+      - name: order_frequency_per_year
+        description: "Fréquence annualisée."
+        data_type: float64
+      - name: days_since_last_order
+        description: "Recency."
+        data_type: int64
+      - name: is_churned
+        description: "Flag churn."
+        data_type: bool
+      - name: country
+        description: "Pays."
+        data_type: string
+      - name: city
+        description: "Ville."
+        data_type: string
+      - name: postal_code
+        description: "Code postal."
+        data_type: string
+      - name: vip_tier
+        description: "Tier VIP (jointure `agg_customer_vip`)."
+        data_type: string
+      - name: rfm_segment
+        description: "Segment RFM (jointure `agg_customer_rfm`)."
+        data_type: string
+      - name: r_score
+        description: "Score Recency."
+        data_type: int64
+      - name: f_score
+        description: "Score Frequency."
+        data_type: int64
+      - name: m_score
+        description: "Score Monetary."
+        data_type: int64
+      - name: lifespan_multiplier
+        description: "Multiplicateur d'horizon : 1.5 PLATINUM / 1.2 GOLD / 0.2 churné / 1.0 sinon."
+        data_type: float64
+      - name: base_lifespan_years
+        description: "Hypothèse de durée de vie client de base (3 ans)."
+        data_type: int64
+      - name: adjusted_lifespan_years
+        description: "Lifespan ajustée par le multiplicateur."
+        data_type: float64
+      - name: predicted_cltv_eur
+        description: "CLTV prédit futur EUR."
+        data_type: float64
+      - name: total_cltv_eur
+        description: "CLTV global = historique + prédit. Score à utiliser pour les arbitrages marketing."
+        data_type: float64
+      - name: fct_built_at
+        description: "Audit."
+        data_type: timestamp
+
+  - name: agg_customer_retention_cohort
+    description: |
+      **Cohortes de rétention mensuelles** - couche gold / crm.
+
+      Grain : 1 ligne par (`cohort_month`, `months_since_signup`).
+      Triangle de rétention classique : pour chaque cohorte (= mois du
+      1er achat) et chaque mois de suivi, % de clients de la cohorte
+      ayant racheté ce mois-là.
+
+      Filtré aux cohortes >= `var('analysis_start_date')` pour cap la
+      profondeur historique.
+    config:
+      tags: ["gold", "mart", "domain:crm", "aggregation", "customer_analytics"]
+    meta:
+      medallion_layer: gold
+      owner: "crm-team@ikks.com"
+      tier: "tier-2"
+      contains_pii: false
+      grain: "1 ligne = (cohort_month, months_since_signup)"
+    columns:
+      - name: cohort_month
+        description: "Mois (1er jour) du 1er achat client (= mois d'acquisition)."
+        data_type: date
+      - name: cohort_size
+        description: "Nombre de clients dans la cohorte."
+        data_type: int64
+      - name: months_since_signup
+        description: "Nombre de mois écoulés depuis `cohort_month` (0 = mois d'acquisition)."
+        data_type: int64
+      - name: active_customers
+        description: "Clients de la cohorte ayant racheté ce mois-là."
+        data_type: int64
+      - name: retention_rate
+        description: "`active_customers / cohort_size`. 0.0 à 1.0."
+        data_type: float64
+      - name: activity_month
+        description: "Mois calendaire correspondant (`cohort_month + months_since_signup`)."
+        data_type: date
+      - name: agg_built_at
+        description: "Audit."
+        data_type: timestamp
+
+  - name: agg_customer_churn
+    description: |
+      **Statut churn et score de risque heuristique** - couche gold / crm.
+
+      Grain : 1 ligne par `customer_key`. Catégorisation 3 niveaux
+      (`ACTIVE` / `AT_RISK` / `CHURNED`) basée sur `days_since_last_order`
+      vs `var('churn_window_days')`.
+
+      `churn_risk_score` (0-100) combine récence (40%), RFM (30%),
+      baisse d'activité (30%). À comparer avec le score probabiliste
+      du modèle BQML `bqml_churn_classifier`.
+    config:
+      tags: ["gold", "mart", "domain:crm", "aggregation", "customer_analytics"]
+    meta:
+      medallion_layer: gold
+      owner: "crm-team@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+      grain: "1 ligne = 1 customer_key avec total_orders > 0"
+    columns:
+      - name: customer_key
+        description: "PK."
+        data_type: string
+        data_tests: [ not_null, unique ]
+      - name: days_since_last_order
+        description: "Recency."
+        data_type: int64
+      - name: last_order_date
+        description: "Dernier achat."
+        data_type: date
+      - name: first_order_date
+        description: "Premier achat."
+        data_type: date
+      - name: customer_lifespan_days
+        description: "Lifespan."
+        data_type: int64
+      - name: total_orders
+        description: "Tickets lifetime."
+        data_type: int64
+      - name: orders_last_12m
+        description: "Tickets sur 12 mois glissants."
+        data_type: int64
+      - name: total_revenue_eur
+        description: "CA lifetime EUR."
+        data_type: numeric
+      - name: revenue_last_12m_eur
+        description: "CA 12 mois glissants."
+        data_type: numeric
+      - name: is_churned
+        description: "Flag binaire churn."
+        data_type: bool
+      - name: r_score
+        description: "Score Recency RFM."
+        data_type: int64
+      - name: f_score
+        description: "Score Frequency RFM."
+        data_type: int64
+      - name: m_score
+        description: "Score Monetary RFM."
+        data_type: int64
+      - name: rfm_segment
+        description: "Segment RFM."
+        data_type: string
+      - name: vip_tier
+        description: "Tier VIP."
+        data_type: string
+      - name: churn_status
+        description: "`ACTIVE` / `AT_RISK` / `CHURNED`."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["ACTIVE", "AT_RISK", "CHURNED"]
+      - name: churn_risk_score
+        description: "Score 0-100 (plus haut = plus risqué). Heuristique RFM-based."
+        data_type: float64
+      - name: churn_risk_bucket
+        description: "`LOW` (<40) / `MEDIUM` (40-70) / `HIGH` (>=70)."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["LOW", "MEDIUM", "HIGH"]
+      - name: agg_built_at
+        description: "Audit."
+        data_type: timestamp

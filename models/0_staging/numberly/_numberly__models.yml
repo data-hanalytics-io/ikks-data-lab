@@ -1,0 +1,125 @@
+version: 2
+
+models:
+  # ====================================================================
+  # Couche silver / staging - source `numberly`
+  # Toutes les vues staging sont matérialisées en `view` (cf.
+  # dbt_project.yml) et taguées `silver`, `staging`, `domain:crm`,
+  # `source:numberly`. PII hashées en SHA-256.
+  # ====================================================================
+
+  - name: stg_numberly__campagnes_commerciales
+    description: |
+      **Couche silver / staging** de `numberly_campagnes_commerciales`.
+      Types castés, colonnes normalisées (trim + collapse espaces),
+      ajout d'un `_ingested_at` synthétique (la source GCS Parquet
+      n'expose pas de timestamp d'ingestion).
+
+      Alimente : `dim_campaigns` (gold/core) côté source `numberly`.
+    config:
+      tags: ["silver", "staging", "domain:crm", "source:numberly"]
+    meta:
+      medallion_layer: silver
+      source_table: numberly_campagnes_commerciales
+      contains_pii: false
+      owner: "crm-team@ikks.com"
+      tier: "tier-2"
+    columns:
+      - name: code_campagne_commerciale
+        description: "Code campagne commerciale Numberly (clé métier)."
+        data_type: int64
+        data_tests:
+          - not_null
+          - unique
+      - name: id_marque
+        description: "Identifiant marque Numberly (multi-tenant : 1 client peut exister sur plusieurs marques)."
+        data_type: int64
+      - name: marque
+        description: "Libellé marque (IKKS, ICODE, ONESTEP, ...)."
+        data_type: string
+      - name: libelle_campagne
+        description: "Libellé descriptif de la campagne commerciale."
+        data_type: string
+      - name: date_debut
+        description: "Date de début de validité de la campagne."
+        data_type: date
+      - name: date_fin
+        description: "Date de fin de validité de la campagne."
+        data_type: date
+      - name: validite
+        description: "Flag validité (0/1) côté Numberly."
+        data_type: int64
+      - name: _ingested_at
+        description: "Timestamp synthétique d'ingestion (= `current_timestamp()` à la matérialisation de la vue)."
+        data_type: timestamp
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt qui a produit la ligne."
+        data_type: string
+      - name: _stg_loaded_at
+        description: "Audit : horodatage du load staging."
+        data_type: timestamp
+
+  - name: stg_numberly__reactions
+    description: |
+      **Couche silver / staging** de `numberly_reactions`.
+      Types castés, `contact` (email/MSISDN selon `canal_envoi`)
+      hashé en SHA-256. La source n'expose pas de `_ingested_at` :
+      on utilise `date_reaction` comme proxy (event-sourced).
+
+      Alimente : `fct_marketing_engagement` (gold/marketing) avec
+      `source_system = 'numberly'`. Pas de PK simple - la dedupe
+      est faite downstream.
+    config:
+      tags: ["silver", "staging", "domain:crm", "source:numberly", "pii"]
+    meta:
+      medallion_layer: silver
+      source_table: numberly_reactions
+      contains_pii: true
+      owner: "crm-team@ikks.com"
+      tier: "tier-1"
+    columns:
+      - name: id_marque
+        description: "Identifiant marque Numberly."
+        data_type: int64
+      - name: marque
+        description: "Libellé marque."
+        data_type: string
+      - name: canal_envoi
+        description: "Canal de l'événement (`email`, `sms`, ...). Normalisé en lowercase."
+        data_type: string
+      - name: contact_hash
+        description: "Hash SHA-256 de `contact` source (email ou MSISDN selon `canal_envoi`)."
+        data_type: string
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: id_campagne
+        description: "Identifiant campagne d'envoi (FK Numberly)."
+        data_type: int64
+      - name: id_client
+        description: "Identifiant client Numberly (peut être NULL pour les prospects)."
+        data_type: int64
+      - name: id_envoi
+        description: "Identifiant unique d'envoi (grain le plus fin côté Numberly)."
+        data_type: int64
+      - name: type_reaction
+        description: "Type d'événement (`sent`, `open`, `click`, `bounce`, `unsubscribe`, ...)."
+        data_type: string
+      - name: date_reaction
+        description: "Horodatage UTC de l'événement (sert aussi de proxy `_ingested_at`)."
+        data_type: timestamp
+      - name: pays_appartenance
+        description: "Pays d'appartenance du client (ISO ou libellé Numberly)."
+        data_type: string
+      - name: langue_communication
+        description: "Langue de communication."
+        data_type: string
+      - name: _ingested_at
+        description: "Proxy `_ingested_at` = `date_reaction` (la source ne porte pas de timestamp d'ingestion)."
+        data_type: timestamp
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt."
+        data_type: string
+      - name: _stg_loaded_at
+        description: "Audit : horodatage du load staging."
+        data_type: timestamp

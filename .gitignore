@@ -1,0 +1,59 @@
+# ---- dbt ----
+target/
+dbt_packages/
+dbt_modules/
+logs/
+.user.yml
+profiles.yml
+*.duckdb
+
+# ---- Elementary ----
+edr_target/
+edr_report/
+elementary_output/
+
+# ---- dbt-colibri / dbt-osmosis ----
+colibri_output/
+.osmosis/
+
+# ---- Python / venv ----
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+.python-version
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---- Secrets ----
+.env
+.env.*
+!.env.example
+*.json
+!package.json
+!packages.json
+!.vscode/*.json
+!.github/**/*.json
+keyfile*.json
+service-account*.json
+credentials*.json
+
+# ---- IDE / OS ----
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ---- Misc ----
+*.log
+catalog.json
+manifest.json
+run_results.json
+partial_parse.msgpack
+graph_summary.json
+semantic_manifest.json

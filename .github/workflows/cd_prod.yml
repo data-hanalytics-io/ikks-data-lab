@@ -1,0 +1,134 @@
+name: cd-prod
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "models/**"
+      - "macros/**"
+      - "tests/**"
+      - "snapshots/**"
+      - "seeds/**"
+      - "dbt_project.yml"
+      - "packages.yml"
+      - ".github/workflows/cd_prod.yml"
+  schedule:
+    # Daily production refresh at 04:00 Europe/Paris (= 03:00 UTC)
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      selector:
+        description: "dbt selector (default: prod_daily)"
+        required: false
+        default: "prod_daily"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: cd-prod
+  cancel-in-progress: false
+
+env:
+  GCP_PROJECT_ID: ikks-data-lab
+  DBT_PROFILES_DIR: ./.dbt
+  DBT_PROD_SERVICE_ACCOUNT: ${{ secrets.DBT_PROD_SERVICE_ACCOUNT }}
+  WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+  WIF_SERVICE_ACCOUNT: ${{ secrets.GCP_PROD_SERVICE_ACCOUNT }}
+
+jobs:
+
+  build_prod:
+    name: dbt build (prod)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -r requirements.txt
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Write profiles.yml
+        run: |
+          mkdir -p .dbt
+          cp profiles.example.yml .dbt/profiles.yml
+
+      - run: dbt deps --no-version-check
+
+      - name: dbt seed
+        run: dbt seed --target prod --full-refresh
+
+      - name: dbt snapshot
+        run: dbt snapshot --target prod
+
+      - name: dbt build
+        run: |
+          SEL="${{ github.event.inputs.selector || 'prod_daily' }}"
+          dbt build --target prod --selector "$SEL" --fail-fast
+
+      - name: Upload manifest for deferral state
+        if: success()
+        run: |
+          gcloud storage cp target/manifest.json gs://ikks-data-lab-dbt-state/prod/manifest.json
+          gcloud storage cp target/run_results.json gs://ikks-data-lab-dbt-state/prod/run_results.json
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-target-${{ github.run_id }}
+          path: |
+            target/manifest.json
+            target/run_results.json
+            target/catalog.json
+            logs/dbt.log
+
+  # ------------------------------------------------------ Elementary monitor
+  elementary_monitor:
+    name: Elementary on-run-results monitor
+    runs-on: ubuntu-latest
+    needs: build_prod
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -r requirements.txt
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - run: |
+          mkdir -p .dbt
+          cp profiles.example.yml .dbt/profiles.yml
+
+      - name: Generate Elementary report
+        run: |
+          edr report \
+            --profile-target prod \
+            --file-path edr_report/elementary_report.html \
+            --profiles-dir .dbt
+
+      - name: Send Slack alerts
+        if: failure() || needs.build_prod.result != 'success'
+        run: |
+          edr monitor \
+            --profile-target prod \
+            --slack-webhook "${{ secrets.SLACK_DATA_WEBHOOK }}" \
+            --profiles-dir .dbt
+
+      - name: Upload Elementary report
+        uses: actions/upload-artifact@v4
+        with:
+          name: elementary-report-${{ github.run_id }}
+          path: edr_report/

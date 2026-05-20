@@ -1,0 +1,16 @@
+# dbt-colibri - column-level lineage HTML report
+# Usage:
+#   dbt-colibri generate --output colibri_output/
+#   open colibri_output/index.html
+
+output_path: colibri_output
+include:
+  - "ikks_data_lab"
+exclude_packages:
+  - elementary
+  - dbt_project_evaluator
+  - dbt_utils
+  - audit_helper
+  - codegen
+  - dbt_expectations
+  - dbt_date

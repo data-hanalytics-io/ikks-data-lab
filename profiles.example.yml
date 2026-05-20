@@ -1,0 +1,108 @@
+# ---------------------------------------------------------------------------
+# ikks-data-lab — profiles.example.yml
+#
+# COPY THIS FILE TO ~/.dbt/profiles.yml (NEVER commit your real profiles.yml)
+#
+# Authentication
+# --------------
+# We use OAuth (no JSON key) for local development:
+#
+#   1. gcloud auth login
+#   2. gcloud auth application-default login
+#   3. gcloud config set project ikks-data-lab
+#
+# In CI/CD we use Workload Identity Federation (also no JSON key)
+# - see .github/workflows/*.yml.
+#
+# Targets
+# -------
+#  - dev     : your personal dev dataset:  dev_<username>_<layer>
+#  - ci      : ephemeral PR dataset      :  ci_pr_<sha>_<layer>
+#  - prod    : production datasets       :  prod_<layer>  (managed by CD only)
+#
+# `<layer>` is appended by the macro generate_schema_name (macros/utils/).
+# ---------------------------------------------------------------------------
+
+ikks_data_lab:
+  target: dev
+  outputs:
+
+    # -----------------------------------------------------------------
+    # Local development — OAuth user credentials, personal dataset
+    # -----------------------------------------------------------------
+    dev:
+      type: bigquery
+      method: oauth
+      project: ikks-data-lab
+      # Default dataset; generate_schema_name will prefix with `dev_<user>_`
+      dataset: "dev_{{ env_var('USER') }}"
+      location: EU
+      threads: 8
+      priority: interactive
+      job_execution_timeout_seconds: 600
+      job_retries: 1
+      maximum_bytes_billed: 1000000000   # 1 GB safety cap in dev
+      # OAuth scopes (defaults work; listed explicitly for clarity)
+      scopes:
+        - https://www.googleapis.com/auth/bigquery
+        - https://www.googleapis.com/auth/cloud-platform
+        - https://www.googleapis.com/auth/drive
+
+    # -----------------------------------------------------------------
+    # CI — ephemeral dataset, OAuth token impersonated by WIF
+    # -----------------------------------------------------------------
+    ci:
+      type: bigquery
+      method: oauth
+      project: ikks-data-lab
+      dataset: "ci_pr_{{ env_var('GITHUB_PR_NUMBER', '0') }}"
+      location: EU
+      threads: 8
+      priority: interactive
+      job_execution_timeout_seconds: 600
+      maximum_bytes_billed: 5000000000   # 5 GB cap for CI
+      impersonate_service_account: "{{ env_var('DBT_CI_SERVICE_ACCOUNT', '') }}"
+
+    # -----------------------------------------------------------------
+    # Production — generate_schema_name produces prod_<layer> / prod_<domain>
+    # -----------------------------------------------------------------
+    prod:
+      type: bigquery
+      method: oauth
+      project: ikks-data-lab
+      dataset: prod          # fallback; layers/domains override via macro
+      location: EU
+      threads: 16
+      priority: batch
+      job_execution_timeout_seconds: 1800
+      job_retries: 2
+      maximum_bytes_billed: 100000000000   # 100 GB
+      impersonate_service_account: "{{ env_var('DBT_PROD_SERVICE_ACCOUNT', '') }}"
+
+# ---------------------------------------------------------------------------
+# Elementary - separate profile reading from the elementary schema written by
+# the elementary dbt package. Used by the `edr` CLI for monitoring + report.
+# ---------------------------------------------------------------------------
+elementary:
+  target: prod
+  outputs:
+    # Le dataset DOIT matcher le schema effectif construit par dbt :
+    # cf. dbt_project.yml > models.elementary.+schema: obs_elementary,
+    # combiné avec generate_schema_name (préfixe dev_<user>_).
+    dev:
+      type: bigquery
+      method: oauth
+      project: ikks-data-lab
+      dataset: "dev_{{ env_var('USER') }}_obs_elementary"
+      location: EU
+      threads: 4
+      priority: interactive
+    prod:
+      type: bigquery
+      method: oauth
+      project: ikks-data-lab
+      dataset: prod_obs_elementary
+      location: EU
+      threads: 8
+      priority: batch
+      impersonate_service_account: "{{ env_var('DBT_PROD_SERVICE_ACCOUNT', '') }}"

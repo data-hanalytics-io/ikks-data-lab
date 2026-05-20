@@ -1,0 +1,27 @@
+packages:
+  - package: dbt-labs/dbt_utils
+    version: [">=1.3.0", "<2.0.0"]
+
+  - package: metaplane/dbt_expectations
+    version: [">=0.10.4", "<1.0.0"]
+
+  - package: dbt-labs/codegen
+    version: [">=0.13.0", "<1.0.0"]
+
+  - package: dbt-labs/dbt_project_evaluator
+    version: [">=1.0.0", "<2.0.0"]
+
+  - package: elementary-data/elementary
+    # Aligné avec le CLI `edr` épinglé dans requirements.txt.
+    # Toute évolution de version doit bumper les deux en même temps.
+    # 0.23 apporte: execution_sla (matérialise meta.sla_hours), data_freshness_sla,
+    # volume_threshold (seuils absolus en plus des anomaly tests statistiques),
+    # show_sample_rows tag (PII protection dans le rapport HTML).
+    # Migration: cf. README > "Migration Elementary 0.18 → 0.23".
+    version: [">=0.23.0", "<0.24.0"]
+
+  - package: dbt-labs/audit_helper
+    version: [">=0.12.0", "<1.0.0"]
+
+  - package: godatadriven/dbt_date
+    version: [">=0.10.0", "<1.0.0"]

@@ -1,0 +1,21 @@
+# Default owners
+*                                       @ikks/data-platform
+
+# ----------------- Domain ownership ------------------------------------------
+/models/0_staging/dotsoft/              @ikks/data-platform
+/models/0_staging/numberly/             @ikks/crm-team
+/models/0_staging/salesforce/           @ikks/marketing-ops
+/models/0_staging/orce/                 @ikks/ecom-data
+
+/models/2_marts/core/                   @ikks/data-platform
+/models/2_marts/retail/                 @ikks/retail-analytics
+/models/2_marts/crm/                    @ikks/crm-team
+/models/2_marts/marketing/              @ikks/marketing-ops
+
+# ----------------- Platform / infra ------------------------------------------
+/.github/                               @ikks/data-platform
+/macros/                                @ikks/data-platform
+dbt_project.yml                         @ikks/data-platform
+packages.yml                            @ikks/data-platform
+selectors.yml                           @ikks/data-platform
+profiles.example.yml                    @ikks/data-platform

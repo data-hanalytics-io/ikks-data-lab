@@ -1,0 +1,38 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: '\.md$'
+      - id: end-of-file-fixer
+      - id: check-merge-conflict
+      - id: check-yaml
+        args: [--unsafe]
+      - id: check-added-large-files
+        args: [--maxkb=2000]
+      - id: detect-private-key
+      - id: mixed-line-ending
+
+  - repo: https://github.com/sqlfluff/sqlfluff
+    rev: 3.2.5
+    hooks:
+      - id: sqlfluff-lint
+        additional_dependencies:
+          ["sqlfluff-templater-dbt", "dbt-core>=1.9.0,<1.10.0", "dbt-bigquery>=1.9.0,<1.10.0"]
+        args: [--dialect, bigquery, --templater, dbt]
+        files: ^(models|tests|snapshots|macros|analyses)/.*\.sql$
+
+  - repo: https://github.com/dbt-checkpoint/dbt-checkpoint
+    rev: v2.0.5
+    hooks:
+      - id: dbt-parse
+        args: [--manifest, target/manifest.json]
+        stages: [pre-push]
+      - id: check-model-has-description
+        files: ^models/.*\.yml$
+      - id: check-model-columns-have-desc
+        files: ^models/.*\.yml$
+      - id: check-model-has-tests
+        files: ^models/.*\.yml$
+      - id: check-source-has-freshness
+        files: ^models/.*sources?\.yml$

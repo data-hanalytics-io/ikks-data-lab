@@ -1,0 +1,26 @@
+# dbt core + adapter
+dbt-core>=1.9.0,<1.10.0
+dbt-bigquery>=1.9.0,<1.10.0
+
+# Data observability
+# Garder la même fenêtre que le package dbt déclaré dans packages.yml,
+# sinon le schéma `obs_elementary` peut être lu/écrit par deux versions
+# incompatibles (CLI `edr` vs package dbt).
+elementary-data[bigquery]>=0.23.0,<0.24.0
+# NB: le package dbt est épinglé dans packages.yml à `>=0.23.0,<0.24.0`.
+# Tout bump doit rester en lockstep (Elementary a un compatibility check
+# intégré entre CLI et package, un mismatch fait planter `edr monitor`).
+
+# Docs propagation + column-level coverage enforcement
+dbt-osmosis>=1.1.0,<2.0.0
+
+# Column-level lineage HTML report
+# Note: PyPI ne publie pas (encore) de 0.4.x stable, dernière stable = 0.3.3.
+# On verrouille la branche 0.3.x pour éviter de prendre la 0.4 si elle sort
+# avec une éventuelle breaking change sur le format du manifest consommé.
+dbt-colibri>=0.3.0,<0.4.0
+
+# Quality / linting
+sqlfluff>=3.2.0
+sqlfluff-templater-dbt>=3.2.0
+pre-commit>=3.7.0

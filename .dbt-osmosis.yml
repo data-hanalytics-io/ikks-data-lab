@@ -1,0 +1,32 @@
+# dbt-osmosis - column-level documentation propagation
+# Run locally:  dbt-osmosis yaml refactor --target dev
+# Run in CI:    dbt-osmosis yaml refactor --target ci --check
+#
+# Source of truth: column descriptions are inherited from upstream models.
+# The CI check fails if any column lacks a description after propagation.
+
+sources:
+  dotsoft:
+    path: "models/0_staging/dotsoft/_dotsoft__sources.yml"
+  numberly:
+    path: "models/0_staging/numberly/_numberly__sources.yml"
+  salesforce:
+    path: "models/0_staging/salesforce/_salesforce__sources.yml"
+  orce:
+    path: "models/0_staging/orce/_orce__sources.yml"
+
+models:
+  # Co-locate YAML next to its SQL model when missing.
+  +dbt-osmosis: "_{model}.yml"
+
+  0_staging:
+    +dbt-osmosis: "_{parent}__models.yml"
+  1_intermediate:
+    +dbt-osmosis: "_{parent}__models.yml"
+  2_marts:
+    +dbt-osmosis: "_{parent}__models.yml"
+
+fuzzy_match_threshold: 90
+skip_add_columns: false
+skip_add_tags: false
+skip_merge_meta: false

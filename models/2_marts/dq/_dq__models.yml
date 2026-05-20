@@ -1,0 +1,78 @@
+version: 2
+
+models:
+
+  # ====================================================================
+  # DATA QUALITY - couche gold / domaine dq
+  # Réconciliation cross-marts des KPIs canoniques (CA, nb ventes, clients...).
+  # Vocation : surfacer les divergences entre marts, pas les corriger.
+  # ====================================================================
+
+  - name: dq_kpi_reconciliation
+    description: |
+      **Réconciliation KPI cross-marts - couche gold / dq**.
+
+      Recalcule chaque KPI canonique depuis tous les marts qui l'exposent
+      et flag les écarts > `dq_kpi_tolerance_pct` (0.5% par défaut).
+
+      KPIs couverts :
+        - `monthly_revenue_eur`   : fct_sales vs fct_sales_lines
+        - `monthly_sales_count`   : fct_sales vs fct_sales_lines
+        - `total_customer_count`  : fct_customer_metrics vs agg_customer_rfm
+                                    vs agg_customer_churn vs fct_customer_cltv
+
+      Format long (1 ligne par source) pour faciliter l'extension.
+    config:
+      tags: ["gold", "mart", "domain:dq", "data_quality", "kpi_reconciliation"]
+    meta:
+      medallion_layer: gold
+      owner: "data-team@ikks.com"
+      tier: "tier-2"
+      contains_pii: false
+      grain: "1 ligne = (period_grain, period, kpi_name, source_table)"
+    columns:
+      - name: period_grain
+        description: "Granularité temporelle : `MONTH` ou `ALL_TIME`."
+        data_type: string
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["MONTH", "ALL_TIME"]
+      - name: period
+        description: "Début de période (1er du mois pour MONTH, NULL pour ALL_TIME)."
+        data_type: date
+      - name: kpi_name
+        description: "Nom canonique du KPI réconcilié."
+        data_type: string
+        data_tests: [ not_null ]
+      - name: source_table
+        description: "Mart depuis lequel `value` a été recalculé."
+        data_type: string
+        data_tests: [ not_null ]
+      - name: value
+        description: "Valeur du KPI calculée depuis `source_table`."
+        data_type: float64
+      - name: baseline_value
+        description: "Référence implicite = `max(value)` du groupe `(period, kpi_name)`."
+        data_type: float64
+      - name: diff_abs
+        description: "`value - baseline_value`."
+        data_type: float64
+      - name: diff_pct
+        description: "Écart relatif vs baseline, en proportion (0.01 = 1%)."
+        data_type: float64
+      - name: is_consistent
+        description: "TRUE si `diff_pct <= tolerance_pct`. Le test dbt fail-fast s'appuie dessus."
+        data_type: boolean
+        data_tests:
+          - dbt_utils.expression_is_true:
+              expression: "= true"
+              config:
+                severity: warn
+                error_if: ">10"
+      - name: tolerance_pct
+        description: "Seuil de tolérance utilisé (var `dq_kpi_tolerance_pct`, défaut 0.005)."
+        data_type: float64
+      - name: dq_built_at
+        description: "Timestamp de build de la ligne."
+        data_type: timestamp

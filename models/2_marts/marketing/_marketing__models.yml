@@ -1,0 +1,90 @@
+version: 2
+
+models:
+  - name: fct_marketing_engagement
+    description: |
+      **Fait engagement multi-canaux - couche gold / domaine marketing**.
+
+      Union des sources :
+        - Salesforce Marketing Cloud (email + sms engagement)
+        - Numberly (reactions = open, click, bounce, unsubscribe, ...)
+
+      Grain : 1 ligne par événement d'engagement
+      (`engagement_key` = surrogate sur source_system + source_event_id).
+
+      Tier-1 - utilisé par le pilotage de campagnes (taux d'ouverture,
+      conversion, performances par canal). Une rupture d'envoi côté
+      Salesforce ou un retard d'export Numberly se voit ici via les
+      anomaly checks Elementary.
+    config:
+      tags: ["gold", "mart", "domain:marketing", "kimball:fact", "tier:1"]
+    meta:
+      medallion_layer: gold
+      owner: "marketing-ops@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+      grain: "1 ligne = 1 événement d'engagement (source_system, source_event_id)"
+      slack_channel: "#data-alerts-marketing"
+    # Anomaly detection sur volume et fraîcheur. Un drop d'envoi côté
+    # Salesforce ou un retard d'export Numberly se voit ici.
+    data_tests:
+      - elementary.volume_anomalies:
+          timestamp_column: event_date
+          training_period: { period: day, count: 30 }
+          detection_period: { period: day, count: 1 }
+          where_expression: "event_date >= date_sub(current_date(), interval 60 day)"
+          severity: warn
+      - elementary.freshness_anomalies:
+          timestamp_column: event_ts
+          severity: warn
+    columns:
+      - name: engagement_key
+        description: "Surrogate key (PK du fait)."
+        data_type: string
+        data_tests: [ not_null, unique ]
+      - name: source_event_id
+        description: "Identifiant d'événement côté source (business key, audit)."
+        data_type: string
+      - name: source_contact_id
+        description: "Identifiant contact / client côté source (FK potentielle vers dim_customers à terme)."
+        data_type: string
+      - name: source_action_id
+        description: "Identifiant de l'action / canal d'action côté source (ex: id_campagne, id_envoi)."
+        data_type: string
+      - name: channel
+        description: "Canal d'engagement : `email`, `sms`, `push`."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["email", "sms", "push"]
+              severity: warn
+      - name: event_type
+        description: "Type d'événement (`sent`, `open`, `click`, `bounce`, `unsubscribe`, ...)."
+        data_type: string
+      - name: event_date
+        description: "Date de l'événement - FK -> `dim_dates.date_key`."
+        data_type: date
+        data_tests:
+          - relationships:
+              to: ref('dim_dates')
+              field: date_key
+      - name: event_ts
+        description: "Horodatage UTC précis de l'événement."
+        data_type: timestamp
+        data_tests: [ not_null ]
+      - name: source_system
+        description: "Système source : `salesforce` ou `numberly`."
+        data_type: string
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["salesforce", "numberly"]
+      - name: _ingested_at
+        description: "Audit : timestamp d'ingestion source."
+        data_type: timestamp
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt."
+        data_type: string
+      - name: fct_built_at
+        description: "Horodatage de construction du fait."
+        data_type: timestamp

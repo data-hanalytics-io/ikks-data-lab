@@ -1,0 +1,635 @@
+version: 2
+
+models:
+
+  - name: fct_sales
+    description: |
+      **Fait ventes - couche gold / domaine retail** (Kimball).
+
+      Grain : 1 ligne par ticket Dotsoft (`source_ticket_id`).
+      Refresh : incrémental quotidien, lookback de
+      `{{ "{{ var('incremental_lookback_days') }}" }}` jours.
+
+      Dimensions liées : `dim_dates`, `dim_customers`, `dim_stores`,
+      `dim_campaigns`. Détails ligne : `fct_sales_lines`.
+
+      Tier-1 : utilisé par tous les dashboards de pilotage ventes.
+      Cassure de schéma ou retard d'alimentation = incident.
+    config:
+      tags: ["gold", "mart", "domain:retail", "kimball:fact", "tier:1"]
+    meta:
+      medallion_layer: gold
+      owner: "retail-analytics@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+      grain: "1 ligne = 1 ticket Dotsoft (id_ticket)"
+      slack_channel: "#data-alerts-retail"
+    data_tests:
+      - dbt_utils.expression_is_true:
+          expression: "net_amount_incl_tax_eur >= net_amount_excl_tax_eur"
+          severity: warn
+      - elementary.volume_anomalies:
+          timestamp_column: sale_date
+          training_period: { period: day, count: 30 }
+          detection_period: { period: day, count: 1 }
+          where_expression: "sale_date >= date_sub(current_date(), interval 60 day)"
+          severity: warn
+      - elementary.freshness_anomalies:
+          timestamp_column: sale_date
+          severity: warn
+    columns:
+      - name: sales_key
+        description: "Surrogate key (PK du fait)."
+        data_type: string
+        data_tests: [ not_null, unique ]
+      - name: source_ticket_id
+        description: "Identifiant Dotsoft du ticket (business key, audit)."
+        data_type: string
+        data_tests: [ not_null ]
+      - name: customer_key
+        description: "FK -> `dim_customers.customer_key`. NULL si ticket anonyme."
+        data_type: string
+        data_tests:
+          - relationships:
+              to: ref('dim_customers')
+              field: customer_key
+              severity: warn
+      - name: store_key
+        description: "FK -> `dim_stores.store_key`. Obligatoire (un ticket est toujours rattaché à un magasin)."
+        data_type: string
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_stores')
+              field: store_key
+              severity: warn
+      - name: campaign_key
+        description: "FK -> `dim_campaigns.campaign_key`. NULL si aucune campagne appliquée."
+        data_type: string
+      # ---- Attributs magasin dénormalisés (cf. CTE `stores` dans fct_sales) -----
+      - name: store_name
+        description: "Nom commercial du magasin (= `dim_stores.store_name`). Dénormalisé pour slicing direct sans jointure. Type-1 : un rename rebuild la fact entière."
+        data_type: string
+      - name: store_group
+        description: "Groupe propriétaire du magasin (= `dim_stores.store_group`). Ex: filiale, succursale, affiliés."
+        data_type: string
+      - name: banner
+        description: "Enseigne du magasin (= `dim_stores.banner`). Ex: IKKS, I.Code, IKKS Junior."
+        data_type: string
+      - name: store_region
+        description: "Région administrative du magasin (= `dim_stores.region`)."
+        data_type: string
+      - name: store_city
+        description: "Ville du magasin (= `dim_stores.city`)."
+        data_type: string
+      # ---------------------------------------------------------------------------
+      - name: sale_date
+        description: "Date du ticket - FK -> `dim_dates.date_key`."
+        data_type: date
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_dates')
+              field: date_key
+      - name: sale_time
+        description: "Heure du ticket (texte brut Dotsoft, format `HH:MM:SS`)."
+        data_type: string
+      - name: currency_code
+        description: "Code devise (ISO 4217) du ticket."
+        data_type: string
+      - name: is_sale_period
+        description: "Indicateur (0/1) - ticket en période de soldes."
+        data_type: int64
+      - name: is_offsale_promo
+        description: "Indicateur (0/1) - ticket avec promo hors solde."
+        data_type: int64
+      - name: register_id
+        description: "Identifiant de la caisse."
+        data_type: string
+      - name: cashier_name
+        description: "Nom de l'employé caisse (à anonymiser en aval si exposition externe)."
+        data_type: string
+      - name: ticket_barcode
+        description: "Code-barre du ticket."
+        data_type: string
+      - name: net_quantity
+        description: "Quantité nette du ticket (entête)."
+        data_type: int64
+      - name: sold_quantity
+        description: "Quantité vendue (avant retours)."
+        data_type: int64
+      - name: returned_quantity
+        description: "Quantité retournée."
+        data_type: int64
+      - name: net_amount_incl_tax_eur
+        description: "Montant net TTC en EUR."
+        data_type: numeric
+      - name: net_amount_excl_tax_eur
+        description: "Montant net HT en EUR."
+        data_type: numeric
+      - name: discount_incl_tax_eur
+        description: "Remise totale TTC en EUR."
+        data_type: numeric
+      - name: discount_excl_tax_eur
+        description: "Remise totale HT en EUR."
+        data_type: numeric
+      - name: net_amount_incl_tax_local
+        description: "Montant net TTC dans la devise locale du magasin."
+        data_type: numeric
+      - name: net_amount_excl_tax_local
+        description: "Montant net HT dans la devise locale."
+        data_type: numeric
+      - name: voucher_emitted_eur
+        description: "Bons d'achat émis sur ce ticket (EUR)."
+        data_type: numeric
+      - name: voucher_used_eur
+        description: "Bons d'achat consommés sur ce ticket (EUR)."
+        data_type: numeric
+      - name: loyalty_points_earned
+        description: "Points fidélité acquis."
+        data_type: int64
+      - name: loyalty_points_burned
+        description: "Points fidélité utilisés."
+        data_type: int64
+      - name: line_count
+        description: "Nombre de lignes article sur le ticket."
+        data_type: int64
+      - name: line_total_sold_quantity
+        description: "Somme des quantités vendues (réconciliation depuis les lignes)."
+        data_type: int64
+      - name: line_total_returned_quantity
+        description: "Somme des quantités retournées depuis les lignes."
+        data_type: int64
+      - name: line_total_net_incl_tax_eur
+        description: "Somme TTC EUR depuis les lignes (réconciliation entête vs lignes)."
+        data_type: numeric
+      - name: line_total_net_excl_tax_eur
+        description: "Somme HT EUR depuis les lignes."
+        data_type: numeric
+      - name: line_total_margin
+        description: "Marge totale depuis les lignes."
+        data_type: numeric
+      - name: average_item_price_eur
+        description: "Prix moyen par article (`net_amount_incl_tax_eur / net_quantity`)."
+        data_type: numeric
+      - name: _ingested_at
+        description: "Audit : timestamp d'ingestion source."
+        data_type: timestamp
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt."
+        data_type: string
+      - name: fct_built_at
+        description: "Horodatage de construction du fait."
+        data_type: timestamp
+
+  - name: fct_product_performance
+    description: |
+      **Fait performance produit - couche gold / retail**.
+
+      Grain : 1 ligne par `product_key`. Agrège `fct_sales_lines` sur
+      plusieurs fenêtres (YTD, 12 mois glissants, 30j, 90j, lifetime)
+      et calcule métriques de vélocité + classe vélocité (FAST / MEDIUM /
+      SLOW / DEAD basé sur les 90j et `days_since_last_sale`).
+
+      Base de `agg_product_abc` (Pareto) et de
+      `ml_features_stock_turnover` (features ML).
+    config:
+      tags: ["gold", "mart", "domain:retail", "kimball:fact", "product_analytics"]
+    meta:
+      medallion_layer: gold
+      owner: "retail-analytics@ikks.com"
+      tier: "tier-2"
+      contains_pii: false
+      grain: "1 ligne = 1 product_key"
+      slack_channel: "#data-alerts-retail"
+    columns:
+      - name: product_key
+        description: "FK -> `dim_products.product_key`. PK du fait."
+        data_type: string
+        data_tests: [ not_null, unique ]
+      - name: first_sale_date
+        description: "Date du 1er achat observé pour ce produit."
+        data_type: date
+      - name: last_sale_date
+        description: "Date du dernier achat observé."
+        data_type: date
+      - name: days_listed
+        description: "Nombre de jours entre `first_sale_date` et aujourd'hui."
+        data_type: int64
+      - name: days_since_last_sale
+        description: "Nombre de jours depuis le dernier achat. Sert au statut `DEAD`."
+        data_type: int64
+      - name: active_sale_days
+        description: "Nombre de jours distincts où au moins 1 unité a été vendue."
+        data_type: int64
+      - name: total_units_sold
+        description: "Quantité totale vendue (all-time)."
+        data_type: int64
+      - name: total_units_returned
+        description: "Quantité totale retournée (all-time)."
+        data_type: int64
+      - name: total_net_units
+        description: "Quantité nette = sold - returned (all-time)."
+        data_type: int64
+      - name: total_revenue_incl_tax_eur
+        description: "CA TTC EUR all-time."
+        data_type: numeric
+      - name: total_revenue_excl_tax_eur
+        description: "CA HT EUR all-time."
+        data_type: numeric
+      - name: total_discount_eur
+        description: "Remises totales EUR all-time."
+        data_type: numeric
+      - name: total_margin_eur
+        description: "Marge client totale EUR all-time."
+        data_type: numeric
+      - name: total_distinct_customers
+        description: "Nombre de clients distincts ayant acheté ce produit."
+        data_type: int64
+      - name: total_distinct_stores
+        description: "Nombre de magasins distincts ayant vendu ce produit."
+        data_type: int64
+      - name: units_sold_ytd
+        description: "Unités vendues depuis `var('analysis_start_date')` (2025-01-01)."
+        data_type: int64
+      - name: revenue_incl_tax_ytd_eur
+        description: "CA TTC YTD EUR."
+        data_type: numeric
+      - name: revenue_excl_tax_ytd_eur
+        description: "CA HT YTD EUR."
+        data_type: numeric
+      - name: margin_ytd_eur
+        description: "Marge YTD EUR."
+        data_type: numeric
+      - name: distinct_customers_ytd
+        description: "Clients distincts YTD."
+        data_type: int64
+      - name: units_sold_12m
+        description: "Unités vendues sur 12 mois glissants."
+        data_type: int64
+      - name: revenue_incl_tax_12m_eur
+        description: "CA TTC 12 mois glissants EUR."
+        data_type: numeric
+      - name: units_sold_30d
+        description: "Unités vendues sur 30 jours glissants."
+        data_type: int64
+      - name: revenue_incl_tax_30d_eur
+        description: "CA TTC 30 jours glissants EUR."
+        data_type: numeric
+      - name: units_sold_90d
+        description: "Unités vendues sur 90 jours glissants (= horizon BQML forecast)."
+        data_type: int64
+      - name: velocity_units_per_day_30d
+        description: "Vélocité unités/jour calculée sur 30j."
+        data_type: float64
+      - name: velocity_units_per_day_90d
+        description: "Vélocité unités/jour calculée sur 90j. Base de la classe `velocity_class`."
+        data_type: float64
+      - name: velocity_units_per_day_12m
+        description: "Vélocité unités/jour calculée sur 12 mois."
+        data_type: float64
+      - name: velocity_units_per_day_lifetime
+        description: "Vélocité unités/jour sur tout le cycle de vie."
+        data_type: float64
+      - name: units_per_active_day
+        description: "Unités vendues par jour ACTIF (jours sans vente exclus)."
+        data_type: float64
+      - name: return_rate_lifetime
+        description: "Taux de retour lifetime (`total_units_returned / total_units_sold`)."
+        data_type: float64
+      - name: avg_unit_price_eur
+        description: "Prix moyen par unité (`total_revenue / total_net_units`)."
+        data_type: float64
+      - name: margin_rate
+        description: "Taux de marge (`total_margin / total_revenue_excl_tax`)."
+        data_type: float64
+      - name: velocity_class
+        description: "Classe vélocité : `FAST` / `MEDIUM` / `SLOW` / `DEAD`."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["FAST", "MEDIUM", "SLOW", "DEAD"]
+      - name: brand
+        description: "Marque (jointure `dim_products`)."
+        data_type: string
+      - name: family
+        description: "Famille produit."
+        data_type: string
+      - name: gender_target
+        description: "Genre cible."
+        data_type: string
+      - name: season
+        description: "Saison."
+        data_type: date
+      - name: product_name
+        description: "Nom produit."
+        data_type: string
+      - name: fct_built_at
+        description: "Audit : timestamp de matérialisation."
+        data_type: timestamp
+
+  - name: agg_product_abc
+    description: |
+      **Segmentation ABC produit (Pareto 80/20)** - couche gold / retail.
+
+      Grain : 1 ligne par `product_key` (parmi les produits avec ventes
+      YTD > 0). Calcule le rang CA YTD, le % cumulé, et la classe ABC :
+        - A = 80% du CA cumulé
+        - B = 80-95% (15% suivants)
+        - C = 95-100% (queue)
+
+      Le champ `is_pareto_validated` (booléen constant par run) répond
+      directement à la question "20% des produits font 80% du CA ?".
+
+      Construit à partir de `fct_product_performance`.
+    config:
+      tags: ["gold", "mart", "domain:retail", "aggregation", "product_analytics"]
+    meta:
+      medallion_layer: gold
+      owner: "retail-analytics@ikks.com"
+      tier: "tier-2"
+      contains_pii: false
+      grain: "1 ligne = 1 product_key avec ventes YTD > 0"
+    columns:
+      - name: product_key
+        description: "FK -> `dim_products.product_key`. PK."
+        data_type: string
+        data_tests: [ not_null, unique ]
+      - name: product_name
+        description: "Nom produit."
+        data_type: string
+      - name: brand
+        description: "Marque."
+        data_type: string
+      - name: family
+        description: "Famille."
+        data_type: string
+      - name: gender_target
+        description: "Genre cible."
+        data_type: string
+      - name: season
+        description: "Saison."
+        data_type: date
+      - name: revenue_ytd_eur
+        description: "CA TTC YTD EUR pour ce produit."
+        data_type: numeric
+      - name: units_sold_ytd
+        description: "Unités vendues YTD."
+        data_type: int64
+      - name: revenue_rank
+        description: "Rang du produit par CA YTD décroissant (1 = top)."
+        data_type: int64
+      - name: total_products
+        description: "Nombre total de produits actifs (constant par run)."
+        data_type: int64
+      - name: cumulative_revenue_eur
+        description: "Somme cumulée du CA depuis le rang 1 jusqu'à ce produit."
+        data_type: numeric
+      - name: total_revenue_ytd_eur
+        description: "CA total YTD tous produits confondus (constant par run)."
+        data_type: numeric
+      - name: cumulative_revenue_pct
+        description: "% cumulé du CA total atteint au rang de ce produit. Sert au seuil ABC."
+        data_type: float64
+      - name: product_rank_pct
+        description: "Position relative du produit (rank / total_products)."
+        data_type: float64
+      - name: abc_class
+        description: "Classe ABC : `A` (top 80% CA) / `B` (80-95%) / `C` (queue 95-100%)."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["A", "B", "C"]
+      - name: products_in_class_a
+        description: "Nombre de produits en classe A (= produits cumulant 80% du CA)."
+        data_type: int64
+      - name: pct_products_to_80
+        description: "Fraction des produits qui cumulent 80% du CA. Pareto idéal = 0.20."
+        data_type: float64
+      - name: is_pareto_validated
+        description: "TRUE si <= 20% des produits font 80% du CA (loi de Pareto vérifiée)."
+        data_type: bool
+      - name: agg_built_at
+        description: "Audit : timestamp de matérialisation."
+        data_type: timestamp
+
+  - name: fct_sales_lines
+    description: |
+      **Fait ventes - grain ligne - couche gold / domaine retail**.
+
+      Grain : 1 ligne par `id_ligne` Dotsoft.
+      Permet l'analyse par produit (`product_key`) - les agrégats au
+      niveau ticket sont consolidés dans `fct_sales`.
+
+      Tier-1, mêmes Elementary checks que `fct_sales` (même cadence).
+    config:
+      tags: ["gold", "mart", "domain:retail", "kimball:fact", "tier:1"]
+    meta:
+      medallion_layer: gold
+      owner: "retail-analytics@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+      grain: "1 ligne = 1 id_ligne Dotsoft (ligne d'un ticket)"
+      slack_channel: "#data-alerts-retail"
+    data_tests:
+      # Tests Elementary symétriques à fct_sales (même domaine, même cadence).
+      # `severity: warn` pour éviter de casser un build sur un faux positif
+      # statistique en démarrage - à resserrer à error après 30j de calibrage.
+      - elementary.volume_anomalies:
+          timestamp_column: sale_date
+          training_period: { period: day, count: 30 }
+          detection_period: { period: day, count: 1 }
+          where_expression: "sale_date >= date_sub(current_date(), interval 60 day)"
+          severity: warn
+      - elementary.freshness_anomalies:
+          timestamp_column: sale_date
+          severity: warn
+    columns:
+      - name: sales_line_key
+        description: "Surrogate key (PK du fait ligne)."
+        data_type: string
+        data_tests: [ not_null, unique ]
+      - name: source_line_id
+        description: "Identifiant Dotsoft de la ligne (business key)."
+        data_type: string
+      - name: source_ticket_id
+        description: "Identifiant Dotsoft du ticket parent - FK -> `fct_sales.source_ticket_id`."
+        data_type: string
+        data_tests:
+          - relationships:
+              to: ref('fct_sales')
+              field: source_ticket_id
+              severity: warn
+      - name: product_key
+        description: "FK -> `dim_products.product_key`."
+        data_type: string
+        data_tests:
+          - relationships:
+              to: ref('dim_products')
+              field: product_key
+              severity: warn
+      - name: store_key
+        description: "FK -> `dim_stores.store_key`."
+        data_type: string
+      - name: customer_key
+        description: "FK -> `dim_customers.customer_key`. NULL si ticket anonyme."
+        data_type: string
+      # ---- Attributs produit dénormalisés (cf. CTE `products` dans fct_sales_lines) ----
+      - name: code_article
+        description: "Code article métier (= `dim_products.code_article`)."
+        data_type: string
+      - name: code_taille
+        description: "Code taille (= `dim_products.code_taille`)."
+        data_type: string
+      - name: code_coloris
+        description: "Code coloris (= `dim_products.code_coloris`)."
+        data_type: string
+      - name: color_name
+        description: "Libellé commercial du coloris (= `dim_products.libelle_coloris_commercial`)."
+        data_type: string
+      - name: product_name
+        description: "Nom du produit (= `dim_products.product_name`)."
+        data_type: string
+      - name: article_name
+        description: "Nom de l'article (= `dim_products.article_name`)."
+        data_type: string
+      - name: product_type
+        description: "Type de produit (= `dim_products.product_type`)."
+        data_type: string
+      - name: brand
+        description: "Marque (= `dim_products.brand`)."
+        data_type: string
+      - name: sector
+        description: "Secteur d'activité (= `dim_products.sector`)."
+        data_type: string
+      - name: activity
+        description: "Activité (= `dim_products.activity`)."
+        data_type: string
+      - name: family
+        description: "Famille produit (= `dim_products.family`)."
+        data_type: string
+      - name: gender_target
+        description: "Cible genre (= `dim_products.gender_target`)."
+        data_type: string
+      - name: shape
+        description: "Forme (= `dim_products.shape`)."
+        data_type: string
+      - name: sub_shape
+        description: "Sous-forme (= `dim_products.sub_shape`)."
+        data_type: string
+      - name: creation_theme
+        description: "Thème de création (= `dim_products.creation_theme`)."
+        data_type: string
+      - name: originality
+        description: "Originalité (= `dim_products.originality`)."
+        data_type: string
+      - name: age_range
+        description: "Gamme d'âge cible (= `dim_products.age_range`)."
+        data_type: string
+      - name: season
+        description: "Saison (= `dim_products.season`)."
+        data_type: string
+      # ---- Attributs magasin dénormalisés (cf. CTE `stores` dans fct_sales_lines) ----
+      - name: store_name
+        description: "Nom commercial du magasin (= `dim_stores.store_name`)."
+        data_type: string
+      - name: store_status
+        description: "Statut boutique (= `dim_stores.store_status`)."
+        data_type: string
+      - name: store_group
+        description: "Groupe propriétaire du magasin (= `dim_stores.store_group`)."
+        data_type: string
+      - name: distribution_entity
+        description: "Entité de distribution (= `dim_stores.distribution_entity`)."
+        data_type: string
+      - name: banner
+        description: "Enseigne (= `dim_stores.banner`)."
+        data_type: string
+      - name: store_country
+        description: "Pays du magasin (= `dim_stores.country`)."
+        data_type: string
+      - name: store_region
+        description: "Région du magasin (= `dim_stores.region`)."
+        data_type: string
+      - name: store_macro_region
+        description: "Grande région du magasin (= `dim_stores.macro_region`)."
+        data_type: string
+      - name: store_city
+        description: "Ville du magasin (= `dim_stores.city`)."
+        data_type: string
+      - name: store_postal_code
+        description: "Code postal du magasin (= `dim_stores.postal_code`)."
+        data_type: string
+      - name: sales_channel
+        description: "Canal de vente (= `dim_stores.sales_channel`)."
+        data_type: string
+      - name: store_language_code
+        description: "Code langue du magasin (= `dim_stores.language_code`)."
+        data_type: string
+      - name: store_lifecycle_status
+        description: "Statut de cycle de vie du magasin (open/closed, dérivé de `dim_stores.lifecycle_status`)."
+        data_type: string
+      - name: sale_date
+        description: "Date du ticket - FK -> `dim_dates.date_key`."
+        data_type: date
+        data_tests:
+          - relationships:
+              to: ref('dim_dates')
+              field: date_key
+      - name: currency_code
+        description: "Devise du ticket (ISO 4217)."
+        data_type: string
+      - name: net_quantity
+        description: "Quantité nette ligne."
+        data_type: int64
+      - name: sold_quantity
+        description: "Quantité vendue."
+        data_type: int64
+      - name: returned_quantity
+        description: "Quantité retournée."
+        data_type: int64
+      - name: net_amount_incl_tax_eur
+        description: "Net TTC EUR."
+        data_type: numeric
+      - name: net_amount_excl_tax_eur
+        description: "Net HT EUR."
+        data_type: numeric
+      - name: discount_incl_tax_eur
+        description: "Remise TTC EUR."
+        data_type: numeric
+      - name: discount_excl_tax_eur
+        description: "Remise HT EUR."
+        data_type: numeric
+      - name: net_amount_incl_tax_local
+        description: "Net TTC devise locale."
+        data_type: numeric
+      - name: net_amount_excl_tax_local
+        description: "Net HT devise locale."
+        data_type: numeric
+      - name: discount_label
+        description: "Libellé remise."
+        data_type: string
+      - name: vat_rate
+        description: "Taux de TVA appliqué (en pourcentage)."
+        data_type: numeric
+      - name: manual_promo_code
+        description: "Code promotion manuelle saisi en caisse."
+        data_type: string
+      - name: code_campagne_principale
+        description: "Code campagne principale (orthographe source : `code_campgane_principal`)."
+        data_type: string
+      - name: code_campagne_secondaire
+        description: "Code campagne secondaire."
+        data_type: string
+      - name: customer_margin
+        description: "Marge sur la ligne."
+        data_type: numeric
+      - name: _ingested_at
+        description: "Audit : timestamp d'ingestion source."
+        data_type: timestamp
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt."
+        data_type: string
+      - name: fct_built_at
+        description: "Horodatage de construction du fait."
+        data_type: timestamp

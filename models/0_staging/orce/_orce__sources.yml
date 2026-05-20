@@ -1,0 +1,67 @@
+version: 2
+
+sources:
+  - name: orce
+    description: |
+      Plateforme transactionnelle Orce (e-commerce + omnicanal). Flux temps réel via
+      Pub/Sub -> BigQuery.
+    database: "{{ var('gcp_project') }}"
+    schema: "{{ var('raw_dataset') }}"
+    loader: orce_pubsub
+    # `_ingested_at` n'existe pas sur les tables Orce (cf. INFORMATION_SCHEMA).
+    # On utilise `transaction_ts` (TIMESTAMP) comme proxy de fraîcheur côté
+    # source : pour un flux Pub/Sub temps réel, l'écart entre event_ts et
+    # loaded_at est négligeable. À aligner si le loader ajoute un vrai
+    # `_ingested_at` un jour.
+    loaded_at_field: transaction_ts
+    meta:
+      owner: "ecom-data@ikks.com"
+      slack_channel: "#data-alerts-retail"
+      sla_hours: 6
+      medallion_layer: bronze
+    tags: ["bronze", "domain:retail", "source:orce"]
+    freshness:
+      warn_after:  { count: 6, period: hour }
+      error_after: { count: 24, period: hour }
+
+    tables:
+      - name: transactions
+        identifier: orce_transactions
+        description: "Source `orce_transactions` - couche bronze."
+        # Pub/Sub temps réel : un trou d'ingestion > 6h est anormal.
+        # On utilise `transaction_ts` faute d'_ingested_at côté source.
+        data_tests:
+          - elementary.freshness_anomalies:
+              timestamp_column: transaction_ts
+              severity: error
+          - elementary.volume_anomalies:
+              timestamp_column: transaction_ts
+              severity: warn
+        columns:
+          - name: transaction_id
+            description: "Champ source : transaction id."
+            data_type: string
+            data_tests:
+              - not_null
+              - unique
+          - name: customer_id
+            description: "Champ source : customer id."
+            data_type: string
+          - name: store_id
+            description: "Champ source : store id."
+            data_type: string
+          - name: channel
+            description: "Champ source : channel."
+            data_type: string
+          - name: transaction_ts
+            description: "Champ source : transaction ts."
+            data_type: timestamp
+          - name: amount
+            description: "Champ source : amount."
+            data_type: numeric
+          - name: currency
+            description: "Champ source : currency."
+            data_type: string
+          - name: raw
+            description: "Champ source : raw."
+            data_type: json
