@@ -1,0 +1,223 @@
+version: 2
+
+# ===========================================================================
+# Exposures - déclare les consommateurs aval des marts dbt.
+#
+# Une exposure expose un objet aval (dashboard, application, ML notebook,
+# rapport, export récurrent, ...) qui consomme un ou plusieurs modèles dbt.
+# Avantages :
+#   - lineage colonne-à-tableau dans la doc dbt et dans dbt-colibri,
+#   - sélection ciblée :
+#       dbt build --select +exposure:bi_retail_dashboard
+#     pour rebuilder tous les upstreams d'un dashboard donné,
+#   - alerting amont : un test qui casse remonte aux equipes consommatrices
+#     via `meta.owner` / `meta.slack_channel`.
+#
+# Convention IKKS : on déclare au moins une exposure par fait gold/tier-1
+# afin que la propagation d'incident soit traçable end-to-end.
+# ===========================================================================
+
+exposures:
+
+  # ----------------------------------------------------------------------
+  # fct_sales -> consommateurs aval
+  # ----------------------------------------------------------------------
+  - name: bi_retail_sales_dashboard
+    label: "BI - Pilotage ventes retail"
+    type: dashboard
+    maturity: high
+    url: "https://lookerstudio.google.com/reporting/ikks-retail-sales"
+    description: |
+      Dashboard de pilotage quotidien des ventes retail (CA, panier moyen,
+      conversion, top magasins). Source unique : `fct_sales`. Consulté
+      tous les matins par le COMEX retail (`retail-analytics@ikks.com`).
+    depends_on:
+      - ref('fct_sales')
+      - ref('dim_dates')
+      - ref('dim_stores')
+      - ref('dim_customers')
+      - ref('dim_campaigns')
+    owner:
+      name: "Retail Analytics"
+      email: "retail-analytics@ikks.com"
+    tags: ["gold", "domain:retail", "tier:1", "exposure:dashboard"]
+    meta:
+      slack_channel: "#data-alerts-retail"
+      sla: "Refresh < 1h après dbt build prod"
+      tier: "tier-1"
+
+  # ----------------------------------------------------------------------
+  # fct_sales_lines -> consommateurs aval
+  # ----------------------------------------------------------------------
+  - name: bi_retail_product_performance
+    label: "BI - Performance produits"
+    type: dashboard
+    maturity: high
+    url: "https://lookerstudio.google.com/reporting/ikks-product-performance"
+    description: |
+      Analyse de la performance produit (rotation, marge, taux de retour,
+      meilleurs vendeurs par famille / saison). Granularité ligne -
+      source unique : `fct_sales_lines`. Consommé par le merchandising
+      et le sourcing produit.
+    depends_on:
+      - ref('fct_sales_lines')
+      - ref('dim_products')
+      - ref('dim_stores')
+      - ref('dim_dates')
+    owner:
+      name: "Retail Analytics"
+      email: "retail-analytics@ikks.com"
+    tags: ["gold", "domain:retail", "tier:1", "exposure:dashboard"]
+    meta:
+      slack_channel: "#data-alerts-retail"
+      sla: "Refresh < 1h après dbt build prod"
+      tier: "tier-1"
+
+  - name: ml_demand_forecasting
+    label: "ML - Prévision de demande produit"
+    type: ml
+    maturity: medium
+    url: "https://github.com/ikks-data/demand-forecasting"
+    description: |
+      Modèle Vertex AI de prévision de demande hebdomadaire par produit
+      et magasin. Pipeline d'entraînement consomme `fct_sales_lines`
+      (3 ans d'historique) + `dim_products` + `dim_stores`. Retrain
+      hebdomadaire (lundi matin).
+    depends_on:
+      - ref('fct_sales_lines')
+      - ref('dim_products')
+      - ref('dim_stores')
+      - ref('dim_dates')
+    owner:
+      name: "Data Science Team"
+      email: "data-science@ikks.com"
+    tags: ["gold", "domain:retail", "tier:2", "exposure:ml"]
+    meta:
+      slack_channel: "#data-alerts-retail"
+      tier: "tier-2"
+
+  # ----------------------------------------------------------------------
+  # fct_marketing_engagement -> consommateurs aval
+  # ----------------------------------------------------------------------
+  - name: bi_marketing_campaign_performance
+    label: "BI - Performance campagnes marketing"
+    type: dashboard
+    maturity: high
+    url: "https://lookerstudio.google.com/reporting/ikks-marketing-engagement"
+    description: |
+      Dashboard de pilotage des campagnes marketing multi-canaux
+      (email / sms / push). Taux d'ouverture, clic, désabonnement par
+      canal et par campagne. Source unique : `fct_marketing_engagement`.
+      Consommé par marketing-ops@ikks.com.
+    depends_on:
+      - ref('fct_marketing_engagement')
+      - ref('dim_dates')
+      - ref('dim_campaigns')
+    owner:
+      name: "Marketing Ops"
+      email: "marketing-ops@ikks.com"
+    tags: ["gold", "domain:marketing", "tier:1", "exposure:dashboard"]
+    meta:
+      slack_channel: "#data-alerts-marketing"
+      sla: "Refresh < 2h après dbt build prod"
+      tier: "tier-1"
+
+  # ----------------------------------------------------------------------
+  # fct_product_performance + agg_product_abc
+  # ----------------------------------------------------------------------
+  - name: bi_merchandising_abc
+    label: "BI - Sourcing & Merchandising (ABC produit)"
+    type: dashboard
+    maturity: high
+    url: "https://lookerstudio.google.com/reporting/ikks-merchandising-abc"
+    description: |
+      Dashboard merchandising basé sur la segmentation ABC produit
+      (Pareto 80/20). Permet d'identifier les top performers (classe A),
+      gérer la queue (classe C, à dérefencer), suivre la vélocité par
+      saison/famille/marque.
+    depends_on:
+      - ref('fct_product_performance')
+      - ref('agg_product_abc')
+      - ref('dim_products')
+    owner:
+      name: "Retail Analytics"
+      email: "retail-analytics@ikks.com"
+    tags: ["gold", "domain:retail", "tier:2", "exposure:dashboard"]
+    meta:
+      slack_channel: "#data-alerts-retail"
+      tier: "tier-2"
+
+  # ----------------------------------------------------------------------
+  # fct_customer_metrics + RFM/ABC/VIP/CLTV/churn
+  # ----------------------------------------------------------------------
+  - name: bi_crm_customer_360
+    label: "BI - CRM Customer 360"
+    type: dashboard
+    maturity: high
+    url: "https://lookerstudio.google.com/reporting/ikks-crm-customer-360"
+    description: |
+      Vue 360° client : segmentation RFM, tier VIP, CLTV, statut churn,
+      concentration géographique. Source principale du pilotage CRM
+      hebdomadaire (`marketing-ops@ikks.com`).
+    depends_on:
+      - ref('fct_customer_metrics')
+      - ref('agg_customer_rfm')
+      - ref('agg_customer_abc')
+      - ref('agg_customer_vip')
+      - ref('fct_customer_cltv')
+      - ref('agg_customer_churn')
+      - ref('agg_customer_retention_cohort')
+    owner:
+      name: "CRM Team"
+      email: "crm-team@ikks.com"
+    tags: ["gold", "domain:crm", "tier:1", "exposure:dashboard"]
+    meta:
+      slack_channel: "#data-alerts-crm"
+      tier: "tier-1"
+
+  # ----------------------------------------------------------------------
+  # ML predictions consumers (downstream of BQML models)
+  # ----------------------------------------------------------------------
+  - name: ml_predictions_consumers
+    label: "Reverse ETL - Predictions BQML vers activation"
+    type: ml
+    maturity: medium
+    url: "https://app.census.co/workspaces/ikks/syncs/ml-predictions"
+    description: |
+      Sync Census quotidien qui pousse les prédictions BQML (churn risk,
+      next purchase delay, stock turnover, sales forecast) vers les
+      systèmes d'activation : Numberly (CRM), Salesforce (campagnes),
+      ERP stock. Dépendances ML : voir les `ml_model_*` taggués
+      `ml:bqml` (taggés `ml:training` -> retrain manuel).
+    depends_on:
+      - ref('ml_features_churn')
+      - ref('ml_features_next_purchase')
+      - ref('ml_features_stock_turnover')
+      - ref('ml_features_sales_forecast')
+    owner:
+      name: "Data Science Team"
+      email: "data-science@ikks.com"
+    tags: ["gold", "domain:ml", "tier:2", "exposure:reverse_etl"]
+    meta:
+      slack_channel: "#data-alerts-crm"
+      tier: "tier-2"
+
+  - name: crm_reverse_etl_engagement_scoring
+    label: "Reverse ETL - Scoring d'engagement vers Numberly"
+    type: application
+    maturity: medium
+    url: "https://app.census.co/workspaces/ikks/syncs/engagement-scoring"
+    description: |
+      Sync Census quotidien qui pousse les scores d'engagement
+      (open rate 30j, click rate 30j) vers Numberly pour activer les
+      segments de retargeting. Source : `fct_marketing_engagement`.
+    depends_on:
+      - ref('fct_marketing_engagement')
+      - ref('dim_dates')
+    owner:
+      name: "CRM Team"
+      email: "crm-team@ikks.com"
+    tags: ["gold", "domain:marketing", "domain:crm", "tier:2", "exposure:reverse_etl"]
+    meta:
+      slack_channel: "#data-alerts-crm"
+      tier: "tier-2"

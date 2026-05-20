@@ -1,0 +1,61 @@
+# ---------------------------------------------------------------------------
+# edr_config.yml — configuration du CLI `edr` (Elementary)
+#
+# Lu par `edr monitor` / `edr report` en plus du `profiles.yml` Elementary.
+# Cf. https://docs.elementary-data.com/configuration/cli
+#
+# Convention de routage :
+#   - chaque source dbt déclare son `meta.slack_channel` (cf. *_sources.yml)
+#   - edr lit cette meta et envoie l'alerte sur le canal correspondant
+#   - le webhook unique `SLACK_DATA_WEBHOOK` (cf. cd_prod.yml) sert de fallback
+#
+# Les seuils par défaut ci-dessous valent pour TOUS les tests Elementary qui
+# ne précisent pas explicitement leurs propres `training_period` /
+# `detection_period`. Ils peuvent être surchargés modèle par modèle dans
+# les `data_tests:` des YAML marts.
+# ---------------------------------------------------------------------------
+
+# Canal Slack par défaut si une source ne déclare pas `meta.slack_channel`.
+slack:
+  channel: "#data-alerts-general"
+  notification_username: "elementary-bot"
+  # Liste blanche de canaux autorisés - empêche un meta.slack_channel
+  # mal renseigné d'envoyer dans un canal non prévu.
+  allowed_channels:
+    - "#data-alerts-general"
+    - "#data-alerts-retail"
+    - "#data-alerts-crm"
+    - "#data-alerts-marketing"
+
+# Seuils par défaut pour les anomaly tests Elementary.
+# Calés sur 60 jours d'historique + détection sur 1 jour = équilibre entre
+# stabilité statistique et réactivité sur des marts quotidiens.
+anomaly_detection:
+  training_period:
+    period: day
+    count: 60
+  detection_period:
+    period: day
+    count: 1
+  # Sensibilité globale (1.0 = défaut Elementary, plus haut = moins sensible).
+  # On part volontairement à 3.0 pour éviter le bruit en démarrage et on
+  # resserrera après 30 jours de retour terrain.
+  anomaly_sensitivity: 3.0
+
+# Seuils pour les tests de fraîcheur d'Elementary (en plus du
+# `freshness:` natif dbt déclaré dans les sources YAML).
+freshness:
+  # On laisse Elementary apprendre dynamiquement la cadence d'ingestion
+  # plutôt que de hard-coder un seuil par source - même logique que
+  # volume_anomalies.
+  use_dynamic_threshold: true
+
+# Sévérité globale des alertes Elementary envoyées sur Slack.
+# `error` = bloquant pour le run dbt (déjà géré par +severity error sur
+# les marts) ; `warn` ici signifie "remonter quand même dans le rapport".
+alerts:
+  default_severity: warn
+  # On groupe les alertes par exécution dbt pour éviter le flood.
+  group_alerts_by: invocation
+  # 7 jours d'historique exposé dans le rapport HTML statique.
+  report_days_back: 7

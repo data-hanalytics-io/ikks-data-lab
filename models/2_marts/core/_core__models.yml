@@ -1,0 +1,519 @@
+version: 2
+
+models:
+
+  # ====================================================================
+  # CONFORMED DIMENSIONS - couche gold/core
+  # Toutes les dimensions ci-dessous sont en `+severity: error` par défaut
+  # (héritage `dbt_project.yml > tests > marts`). Une PK NULL ou dupliquée
+  # casse donc explicitement le build prod.
+  # ====================================================================
+
+  - name: dim_dates
+    description: |
+      **Dimension calendaire conforme (Kimball)** - couche gold / core.
+
+      Grain : un jour. Couvre `var('start_date')` -> aujourd'hui + 5 ans.
+      Toutes les autres dimensions et faits s'y rattachent via `date_key`.
+    config:
+      tags: ["gold", "core", "conformed_dim", "kimball:dimension"]
+      contract:
+        enforced: true
+    meta:
+      medallion_layer: gold
+      owner: "data-platform@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+      grain: "1 ligne = 1 jour calendaire"
+    columns:
+      - name: date_key
+        description: "Clé primaire (DATE) - FK des faits."
+        data_type: date
+        constraints:
+          - type: not_null
+          - type: primary_key
+        data_tests: [ not_null, unique ]
+      - name: full_date
+        description: "Date en clair (identique à `date_key`, redondance pour lisibilité BI)."
+        data_type: date
+      - name: year_number
+        description: "Année (int)."
+        data_type: int64
+      - name: quarter_number
+        description: "Trimestre (1-4)."
+        data_type: int64
+      - name: month_number
+        description: "Mois (1-12)."
+        data_type: int64
+      - name: month_key
+        description: "Clé mois `YYYY-MM` (utilisable comme group-by sans formattage)."
+        data_type: string
+      - name: month_name
+        description: "Libellé mois (ex: `January`)."
+        data_type: string
+      - name: iso_week_number
+        description: "Numéro de semaine ISO (1-53)."
+        data_type: int64
+      - name: day_of_week
+        description: "Jour de la semaine (1=Dim ... 7=Sam, convention BigQuery)."
+        data_type: int64
+      - name: day_name
+        description: "Nom du jour (ex: `Monday`)."
+        data_type: string
+      - name: day_of_month
+        description: "Jour du mois (1-31)."
+        data_type: int64
+      - name: is_weekend
+        description: "Vrai si samedi/dimanche."
+        data_type: bool
+      - name: last_day_of_month
+        description: "Dernier jour du mois courant (utile pour les calculs MoM)."
+        data_type: date
+      - name: days_until_today
+        description: "Nombre de jours entre cette date et `current_date()` (négatif pour le futur)."
+        data_type: int64
+
+  # --------------------------------------------------------------------
+  # dim_customers
+  # --------------------------------------------------------------------
+  - name: dim_customers
+    description: |
+      **Dimension client conforme (Kimball)** - couche gold / core.
+
+      Grain : 1 ligne par `id_client` Dotsoft. PII déjà hashée au staging
+      (cf. `stg_dotsoft__consommateurs`).
+
+      Cette dimension est référencée par `fct_sales` et (à terme) par
+      `fct_customer_loyalty` (cf. roadmap README). La base CRM Numberly
+      n'est pas encore unifiée dans cette dim.
+
+      Partitionnée par `first_seen_date` (mois), clusterisée par
+      `customer_key` pour les jointures aval.
+    config:
+      tags: ["gold", "core", "conformed_dim", "kimball:dimension", "pii"]
+    meta:
+      medallion_layer: gold
+      owner: "data-platform@ikks.com"
+      tier: "tier-1"
+      contains_pii: true
+      grain: "1 ligne = 1 id_client Dotsoft"
+    columns:
+      - name: customer_key
+        description: "Surrogate key SHA-256 sur `id_client`. PK de la dimension, FK des faits."
+        data_type: string
+        data_tests:
+          - not_null
+          - unique
+      - name: dotsoft_customer_id
+        description: "Identifiant client Dotsoft (business key, audit)."
+        data_type: int64
+        data_tests:
+          - not_null
+          - unique
+      - name: email_hash
+        description: "Email client hashé SHA-256 (PII protégée)."
+        data_type: string
+        meta: { contains_pii: true, hash: sha256 }
+      - name: nom_hash
+        description: "Nom client hashé SHA-256."
+        data_type: string
+        meta: { contains_pii: true, hash: sha256 }
+      - name: prenom_hash
+        description: "Prénom client hashé SHA-256."
+        data_type: string
+        meta: { contains_pii: true, hash: sha256 }
+      - name: tel_mobile_hash
+        description: "Téléphone mobile hashé SHA-256."
+        data_type: string
+        meta: { contains_pii: true, hash: sha256 }
+      - name: tel_fixe_hash
+        description: "Téléphone fixe hashé SHA-256."
+        data_type: string
+        meta: { contains_pii: true, hash: sha256 }
+      - name: adresse1_hash
+        description: "Adresse postale principale hashée SHA-256."
+        data_type: string
+        meta: { contains_pii: true, hash: sha256 }
+      - name: civilite_court
+        description: "Civilité courte (`M`, `Mme`, ...)."
+        data_type: string
+      - name: civilite_long
+        description: "Civilité libellée."
+        data_type: string
+      - name: segment
+        description: "Segment commercial Dotsoft (référentiel POS)."
+        data_type: string
+      - name: postal_code
+        description: "Code postal."
+        data_type: string
+      - name: city
+        description: "Ville."
+        data_type: string
+      - name: department
+        description: "Département (FR : 2-3 caractères)."
+        data_type: string
+      - name: country
+        description: "Pays."
+        data_type: string
+      - name: language_code
+        description: "Code langue de communication (`fr`, `en`, ...)."
+        data_type: string
+      - name: birth_date
+        description: "Date de naissance (DATE)."
+        data_type: date
+      - name: age_years
+        description: "Âge en années révolues calculé à la date de build (`current_date - birth_date`)."
+        data_type: int64
+      - name: has_children_flag
+        description: "Flag enfant déclaré (0/1)."
+        data_type: int64
+      - name: sms_valide
+        description: "Indicateur validité SMS (côté Dotsoft)."
+        data_type: string
+      - name: email_invalide
+        description: "Indicateur email invalide (bounce historique côté Dotsoft)."
+        data_type: string
+      - name: adresse_valide
+        description: "Indicateur validité adresse postale (côté Dotsoft)."
+        data_type: string
+      - name: consentement_email
+        description: "Opt-in email (0/1)."
+        data_type: int64
+      - name: consentement_email_date
+        description: "Date de l'opt-in email courant."
+        data_type: date
+      - name: consentement_sms
+        description: "Opt-in SMS (0/1)."
+        data_type: int64
+      - name: consentement_sms_date
+        description: "Date de l'opt-in SMS courant."
+        data_type: date
+      - name: consentement_postal
+        description: "Opt-in postal (0/1)."
+        data_type: int64
+      - name: consentement_postal_date
+        description: "Date de l'opt-in postal courant."
+        data_type: date
+      - name: marketing_optin_status
+        description: "Opt-in marketing agrégé : `both` / `email_only` / `sms_only` / `none`."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["both", "email_only", "sms_only", "none"]
+      - name: code_client_eshop
+        description: "Identifiant client côté plateforme eshop."
+        data_type: string
+      - name: code_client_pos
+        description: "Identifiant client côté caisse / POS."
+        data_type: string
+      - name: code_compte_fidelite
+        description: "Code compte fidélité associé (peut être NULL)."
+        data_type: string
+      - name: top_eshop
+        description: "Indicateur top acheteur eshop (segmentation POS)."
+        data_type: string
+      - name: id_magasin_origine
+        description: "Magasin d'origine du client (1er point de contact)."
+        data_type: int64
+      - name: id_magasin_appartenance
+        description: "Magasin d'appartenance courant."
+        data_type: int64
+      - name: first_seen_date
+        description: "Date de création du compte (= date de partition de la dimension)."
+        data_type: date
+      - name: created_ts
+        description: "Timestamp de création du compte (date + heure)."
+        data_type: timestamp
+      - name: updated_ts
+        description: "Timestamp de dernière modification du compte."
+        data_type: timestamp
+      - name: dim_built_at
+        description: "Audit : timestamp de matérialisation de la dimension."
+        data_type: timestamp
+
+  # --------------------------------------------------------------------
+  # dim_products
+  # --------------------------------------------------------------------
+  - name: dim_products
+    description: |
+      **Dimension produit conforme (Kimball)** - couche gold / core.
+
+      Grain : 1 ligne par `code_rct`. Déduppée sur `_ingested_at`
+      (dernière version ingérée gagne) car le référentiel Dotsoft
+      contient parfois plusieurs versions pour un même `code_rct`.
+
+      Référencée par `fct_sales_lines`. Clusterisée par `product_key`.
+    config:
+      tags: ["gold", "core", "conformed_dim", "kimball:dimension"]
+    meta:
+      medallion_layer: gold
+      owner: "retail-analytics@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+      grain: "1 ligne = 1 code_rct (dernière version Dotsoft)"
+    columns:
+      - name: product_key
+        description: "Surrogate key SHA-256 sur `code_rct`. PK de la dimension."
+        data_type: string
+        data_tests:
+          - not_null
+          - unique
+      - name: code_rct
+        description: "Code RCT source Dotsoft (business key produit)."
+        data_type: string
+        data_tests:
+          - not_null
+          - unique
+      - name: code_article
+        description: "Code article Dotsoft (référence produit)."
+        data_type: string
+      - name: code_taille
+        description: "Code taille (référentiel Dotsoft)."
+        data_type: string
+      - name: code_coloris
+        description: "Code coloris."
+        data_type: string
+      - name: libelle_coloris_commercial
+        description: "Libellé coloris commercial (formulation marketing)."
+        data_type: string
+      - name: product_name
+        description: "Nom produit (alias `libelle_produit`)."
+        data_type: string
+      - name: article_name
+        description: "Nom article (alias `libelle_article`)."
+        data_type: string
+      - name: product_type
+        description: "Type produit (alias `libelle_type_produit`)."
+        data_type: string
+      - name: code_marque
+        description: "Code marque (IKKS, ICODE, ONESTEP, ...)."
+        data_type: string
+      - name: brand
+        description: "Libellé marque (alias `libelle_marque`)."
+        data_type: string
+      - name: code_secteur_activite
+        description: "Code secteur d'activité."
+        data_type: string
+      - name: sector
+        description: "Libellé secteur d'activité (alias `libelle_secteur_activite`)."
+        data_type: string
+      - name: code_activite
+        description: "Code activité."
+        data_type: string
+      - name: activity
+        description: "Libellé activité (alias `libelle_activite`)."
+        data_type: string
+      - name: code_famille
+        description: "Code famille produit."
+        data_type: string
+      - name: family
+        description: "Libellé famille (alias `libelle_famille`)."
+        data_type: string
+      - name: code_genre
+        description: "Code genre cible (homme / femme / enfant)."
+        data_type: string
+      - name: gender_target
+        description: "Libellé genre cible (alias `libelle_genre`)."
+        data_type: string
+      - name: code_forme
+        description: "Code forme du produit."
+        data_type: string
+      - name: shape
+        description: "Libellé forme (alias `libelle_forme`)."
+        data_type: string
+      - name: code_sous_forme
+        description: "Code sous-forme."
+        data_type: string
+      - name: sub_shape
+        description: "Libellé sous-forme (alias `libelle_sous_forme`)."
+        data_type: string
+      - name: code_theme_creation
+        description: "Code thème de création (collection)."
+        data_type: date
+      - name: creation_theme
+        description: "Libellé thème de création (alias `libelle_theme_creation`)."
+        data_type: date
+      - name: code_originalite
+        description: "Code originalité (différenciation produit)."
+        data_type: string
+      - name: originality
+        description: "Libellé originalité (alias `libelle_originalite`)."
+        data_type: string
+      - name: code_gamme_age_groupe
+        description: "Code gamme d'âge / groupe cible."
+        data_type: string
+      - name: age_range
+        description: "Libellé gamme d'âge (alias `libelle_gamme_age_groupe`)."
+        data_type: string
+      - name: code_saison
+        description: "Code saison (référentiel Dotsoft)."
+        data_type: date
+      - name: season
+        description: "Libellé saison (alias `libelle_saison`)."
+        data_type: date
+      - name: non_article_revenue_flag
+        description: "Flag CA non-article (alias `ca_non_article`)."
+        data_type: numeric
+      - name: dim_built_at
+        description: "Audit : timestamp de matérialisation de la dimension."
+        data_type: timestamp
+
+  # --------------------------------------------------------------------
+  # dim_stores
+  # --------------------------------------------------------------------
+  - name: dim_stores
+    description: |
+      **Dimension magasin conforme (Kimball)** - couche gold / core.
+
+      Grain : 1 ligne par `code_magasin`. Référencée par `fct_sales`
+      et `fct_sales_lines`. Déduppée sur `_ingested_at` (dernière
+      version ingérée gagne).
+
+      Clusterisée par `store_key` pour les jointures aval.
+    config:
+      tags: ["gold", "core", "conformed_dim", "kimball:dimension"]
+    meta:
+      medallion_layer: gold
+      owner: "retail-analytics@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+      grain: "1 ligne = 1 code_magasin Dotsoft"
+    columns:
+      - name: store_key
+        description: "Surrogate key SHA-256 sur `code_magasin`. PK de la dimension."
+        data_type: string
+        data_tests:
+          - not_null
+          - unique
+      - name: code_magasin
+        description: "Code magasin source Dotsoft (business key)."
+        data_type: string
+        data_tests:
+          - not_null
+          - unique
+      - name: store_name
+        description: "Nom commercial de la boutique (alias `nom_boutique`)."
+        data_type: string
+      - name: store_status
+        description: "Statut boutique source (`active`, `closed`, ...)."
+        data_type: string
+      - name: store_group
+        description: "Groupe d'appartenance (organisationnel)."
+        data_type: string
+      - name: distribution_entity
+        description: "Entité de distribution Dotsoft."
+        data_type: string
+      - name: banner
+        description: "Enseigne commerciale (IKKS, ICODE, ONESTEP, ...)."
+        data_type: string
+      - name: country
+        description: "Pays."
+        data_type: string
+      - name: region
+        description: "Région."
+        data_type: string
+      - name: macro_region
+        description: "Macro-région / grande région."
+        data_type: string
+      - name: sales_channel
+        description: "Canal de vente (`physique`, `web`, ...)."
+        data_type: string
+      - name: postal_code
+        description: "Code postal."
+        data_type: string
+      - name: city
+        description: "Ville."
+        data_type: string
+      - name: sunday_opening_flag
+        description: "Indicateur ouverture dominicale (source typé DATE par dbt en l'absence de cast - à corriger côté SQL si besoin)."
+        data_type: date
+      - name: opening_hours
+        description: "Horaires d'ouverture (source typé DATE par dbt en l'absence de cast - à corriger côté SQL si besoin)."
+        data_type: date
+      - name: language_code
+        description: "Code langue principale du magasin."
+        data_type: string
+      - name: opening_date
+        description: "Date d'ouverture du magasin."
+        data_type: date
+      - name: closing_date
+        description: "Date de fermeture du magasin (NULL si ouvert)."
+        data_type: date
+      - name: lifecycle_status
+        description: "État courant du magasin : `open` ou `closed` (dérivé de `closing_date`)."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["open", "closed"]
+      - name: dim_built_at
+        description: "Audit : timestamp de matérialisation de la dimension."
+        data_type: timestamp
+
+  # --------------------------------------------------------------------
+  # dim_campaigns
+  # --------------------------------------------------------------------
+  - name: dim_campaigns
+    description: |
+      **Dimension campagne commerciale conforme** - couche gold / core.
+
+      Grain : 1 ligne par (`campaign_business_id`, `source_system`).
+      Les référentiels Dotsoft et Numberly coexistent et ne sont pas
+      unifiés au niveau business key : on garde donc les deux sources
+      comme dimensions séparées, distinguées par `source_system`.
+
+      Référencée par `fct_sales` (côté Dotsoft) et potentiellement
+      par `fct_marketing_engagement` (à venir).
+
+      Clusterisée par `campaign_key`.
+    config:
+      tags: ["gold", "core", "conformed_dim", "kimball:dimension"]
+    meta:
+      medallion_layer: gold
+      owner: "marketing-ops@ikks.com"
+      tier: "tier-2"
+      contains_pii: false
+      grain: "1 ligne = (campaign_business_id, source_system)"
+    columns:
+      - name: campaign_key
+        description: "Surrogate key SHA-256 sur (`campaign_business_id`, `source_system`). PK de la dimension."
+        data_type: string
+        data_tests:
+          - not_null
+          - unique
+      - name: campaign_business_id
+        description: "Identifiant métier de la campagne (`code_campagne_commerciale` source)."
+        data_type: string
+      - name: source_system
+        description: "Référentiel source de la campagne : `dotsoft` ou `numberly`."
+        data_type: string
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["dotsoft", "numberly"]
+      - name: campaign_name
+        description: "Libellé descriptif de la campagne."
+        data_type: string
+      - name: start_date
+        description: "Date de début de validité."
+        data_type: date
+      - name: end_date
+        description: "Date de fin de validité (NULL = evergreen)."
+        data_type: date
+      - name: participating_stores_count
+        description: "Nombre de boutiques participantes (Dotsoft uniquement, NULL côté Numberly)."
+        data_type: numeric
+      - name: ean_code
+        description: "Code EAN associé à la campagne (Dotsoft uniquement)."
+        data_type: string
+      - name: promo_code
+        description: "Code promo WES associé (Dotsoft uniquement)."
+        data_type: string
+      - name: campaign_status
+        description: "État de la campagne dérivé des dates de validité."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["evergreen", "completed", "planned", "active"]
+      - name: dim_built_at
+        description: "Audit : timestamp de matérialisation de la dimension."
+        data_type: timestamp

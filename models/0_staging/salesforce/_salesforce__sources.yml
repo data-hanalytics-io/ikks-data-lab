@@ -1,0 +1,283 @@
+version: 2
+
+sources:
+  - name: salesforce
+    description: |
+      Salesforce Marketing Cloud : consentements RGPD et événements d'engagement
+      (email, SMS). Tables alimentées par le connecteur Salesforce -> BigQuery.
+    database: "{{ var('gcp_project') }}"
+    schema: "{{ var('raw_dataset') }}"
+    loader: salesforce_connector
+    # `_ingested_at` n'existe pas sur les tables Salesforce. On utilise
+    # `EngagementDateTm` (timestamp d'événement, présent sur email + sms)
+    # comme proxy de fraîcheur. À aligner si le connecteur Salesforce
+    # ajoute un vrai `_ingested_at`.
+    loaded_at_field: EngagementDateTm
+    meta:
+      owner: "marketing-ops@ikks.com"
+      slack_channel: "#data-alerts-marketing"
+      sla_hours: 6
+      medallion_layer: bronze
+    tags: ["bronze", "domain:marketing", "source:salesforce"]
+    freshness:
+      warn_after:  { count: 6, period: hour }
+      error_after: { count: 24, period: hour }
+
+    tables:
+      - name: consents
+        identifier: sfdc_consents
+        description: "Source `sfdc_consents` - couche bronze."
+        columns:
+          - name: Id
+            description: "Champ source : id."
+            data_type: string
+            data_tests:
+              - not_null
+              - unique
+          - name: CommunicationSubscriptionConsent
+            description: "Champ source : communication subscription consent."
+            data_type: string
+          - name: EmailAddress
+            description: "Champ source : email address."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: UPDATE__ACTION__
+            description: "Champ source : update action."
+            data_type: string
+
+      - name: email_engagement
+        identifier: sfdc_email_engagement
+        description: "Source `sfdc_email_engagement` - couche bronze."
+        # Les tests Elementary freshness/volume sur cette source sont
+        # déplacés au niveau staging (`stg_salesforce__email_engagement`)
+        # parce que `EngagementDateTm` est une STRING avec des lignes
+        # corrompues (ex: ID Salesforce dans le champ ts). Le `safe_cast`
+        # du staging gère le bruit ; appliquer le test côté source plante
+        # sur `Invalid timestamp`.
+        columns:
+          - name: Id
+            description: "Champ source : id."
+            data_type: string
+            data_tests:
+              - not_null
+              - unique
+          - name: BounceReasonText
+            description: "Champ source : bounce reason text."
+            data_type: string
+          - name: BrowserModel
+            description: "Champ source : browser model."
+            data_type: string
+          - name: BrowserName
+            description: "Champ source : browser name."
+            data_type: string
+          - name: BulkEmailMessageId
+            description: "Champ source : bulk email message id."
+            data_type: string
+          - name: ComplaintSourceName
+            description: "Champ source : complaint source name."
+            data_type: string
+          - name: ContactPointId
+            description: "Champ source : contact point id."
+            data_type: string
+          - name: DataSourceId
+            description: "Champ source : data source id."
+            data_type: string
+          - name: DataSourceObjectId
+            description: "Champ source : data source object id."
+            data_type: string
+          - name: DeviceModelName
+            description: "Champ source : device model name."
+            data_type: string
+          - name: DeviceTypeText
+            description: "Champ source : device type text."
+            data_type: string
+          - name: DigitalContentComponentId
+            description: "Champ source : digital content component id."
+            data_type: string
+          - name: EmailBounceType
+            description: "Champ source : email bounce type."
+            data_type: string
+          - name: EmailClientModel
+            description: "Champ source : email client model."
+            data_type: string
+          - name: EmailClientName
+            description: "Champ source : email client name."
+            data_type: string
+          - name: EmailRecipientSendStatus
+            description: "Champ source : email recipient send status."
+            data_type: string
+          - name: EngagementActionReasonText
+            description: "Champ source : engagement action reason text."
+            data_type: string
+          - name: EngagementChannelId
+            description: "Champ source : engagement channel id."
+            data_type: string
+          - name: EngagementChannelActionId
+            description: "Champ source : engagement channel action id."
+            data_type: string
+          - name: EngagementChannelTypeId
+            description: "Champ source : engagement channel type id."
+            data_type: string
+          - name: EngagementDateTm
+            description: "Champ source : engagement date tm."
+            data_type: string
+          - name: FlowElementRunId
+            description: "Champ source : flow element run id."
+            data_type: string
+          - name: IndividualId
+            description: "Champ source : individual id."
+            data_type: string
+          - name: IPAddress
+            description: "Champ source : ipaddress."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: LinkName
+            description: "Champ source : link name."
+            data_type: string
+          - name: LinkURL
+            description: "Champ source : link url."
+            data_type: string
+          - name: OSModelName
+            description: "Champ source : osmodel name."
+            data_type: string
+          - name: OSName
+            description: "Champ source : osname."
+            data_type: string
+          - name: PersonalizationContentId
+            description: "Champ source : personalization content id."
+            data_type: string
+          - name: PersonalizationRequestId
+            description: "Champ source : personalization request id."
+            data_type: string
+          - name: RecipientMessageId
+            description: "Champ source : recipient message id."
+            data_type: string
+          - name: ResolvedURL
+            description: "Champ source : resolved url."
+            data_type: string
+          - name: SendtimeEmailAddress
+            description: "Champ source : sendtime email address."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: UnsubscribeSourceText
+            description: "Champ source : unsubscribe source text."
+            data_type: string
+          - name: UserAgentText
+            description: "Champ source : user agent text."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: EmailAddress
+            description: "Champ source : email address."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: UPDATE__ACTION__
+            description: "Champ source : update action."
+            data_type: string
+
+      - name: sms_engagement
+        identifier: sfdc_sms_engagement
+        description: "Source `sfdc_sms_engagement` - couche bronze."
+        data_tests:
+          - elementary.freshness_anomalies:
+              timestamp_column: EngagementDateTm
+              severity: error
+          - elementary.volume_anomalies:
+              timestamp_column: EngagementDateTm
+              severity: warn
+        columns:
+          - name: Id
+            description: "Champ source : id."
+            data_type: string
+            data_tests:
+              - not_null
+              - unique
+          - name: BulkMessageId
+            description: "Champ source : bulk message id."
+            data_type: string
+          - name: ContactPointId
+            description: "Champ source : contact point id."
+            data_type: string
+          - name: DataSourceId
+            description: "Champ source : data source id."
+            data_type: string
+          - name: DataSourceObjectId
+            description: "Champ source : data source object id."
+            data_type: string
+          - name: EngagementActionReasonText
+            description: "Champ source : engagement action reason text."
+            data_type: string
+          - name: EngagementChannelId
+            description: "Champ source : engagement channel id."
+            data_type: string
+          - name: EngagementChannelActionId
+            description: "Champ source : engagement channel action id."
+            data_type: string
+          - name: EngagementChannelTypeId
+            description: "Champ source : engagement channel type id."
+            data_type: string
+          - name: EngagementDateTm
+            description: "Champ source : engagement date tm."
+            data_type: string
+          - name: ErrorMessageText
+            description: "Champ source : error message text."
+            data_type: string
+          - name: FlowElementRunId
+            description: "Champ source : flow element run id."
+            data_type: string
+          - name: IndividualId
+            description: "Champ source : individual id."
+            data_type: string
+          - name: KeywordText
+            description: "Champ source : keyword text."
+            data_type: string
+          - name: LinkName
+            description: "Champ source : link name."
+            data_type: string
+          - name: LinkURL
+            description: "Champ source : link url."
+            data_type: string
+          - name: MessageText
+            description: "Champ source : message text."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: MessageRecipientSendStatus
+            description: "Champ source : message recipient send status."
+            data_type: string
+          - name: MessageSegmentNumber
+            description: "Champ source : message segment number."
+            data_type: string
+          - name: MessageSegmentTotalCount
+            description: "Champ source : message segment total count."
+            data_type: string
+          - name: MessagingErrorCode
+            description: "Champ source : messaging error code."
+            data_type: string
+          - name: RecipientMessageId
+            description: "Champ source : recipient message id."
+            data_type: string
+          - name: ResolvedURL
+            description: "Champ source : resolved url."
+            data_type: string
+          - name: SendClassificationId
+            description: "Champ source : send classification id."
+            data_type: string
+          - name: SendTimePhoneNumber
+            description: "Champ source : send time phone number."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: SenderCode
+            description: "Champ source : sender code."
+            data_type: string
+          - name: UnsubscribeReasonText
+            description: "Champ source : unsubscribe reason text."
+            data_type: string
+          - name: UnsubscribeSourceName
+            description: "Champ source : unsubscribe source name."
+            data_type: string
+          - name: UserAgentText
+            description: "Champ source : user agent text."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: UPDATE__ACTION__
+            description: "Champ source : update action."
+            data_type: string

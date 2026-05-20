@@ -1,0 +1,100 @@
+selectors:
+
+  # -----------------------------------------------------------------
+  # Layer-based selectors (Medallion)
+  # -----------------------------------------------------------------
+  - name: bronze
+    description: "All sources (bronze layer) – never built, only used for freshness checks"
+    definition:
+      method: source
+      value: "*"
+
+  - name: silver
+    description: "Staging + intermediate (silver layer)"
+    definition:
+      union:
+        - method: tag
+          value: staging
+        - method: tag
+          value: intermediate
+
+  - name: gold
+    description: "Marts (gold layer)"
+    definition:
+      method: tag
+      value: gold
+
+  - name: silver_then_gold
+    description: "Full silver -> gold pipeline, skipping observability internals"
+    definition:
+      union:
+        - method: tag
+          value: silver
+        - method: tag
+          value: gold
+
+  # -----------------------------------------------------------------
+  # Domain-based selectors
+  # -----------------------------------------------------------------
+  - name: domain_retail
+    description: "Everything tagged domain:retail (dotsoft, orce + retail marts)"
+    definition:
+      method: tag
+      value: "domain:retail"
+
+  - name: domain_crm
+    description: "Everything tagged domain:crm (numberly + crm marts)"
+    definition:
+      method: tag
+      value: "domain:crm"
+
+  - name: domain_marketing
+    description: "Everything tagged domain:marketing (salesforce + marketing marts)"
+    definition:
+      method: tag
+      value: "domain:marketing"
+
+  # -----------------------------------------------------------------
+  # CI selector — only rebuild what changed + its downstream
+  # -----------------------------------------------------------------
+  - name: ci_state
+    description: "Slim CI: state:modified+ excluding heavy seeds/snapshots"
+    default: false
+    definition:
+      union:
+        - method: state
+          value: modified
+          children: true
+        - exclude:
+            - method: resource_type
+              value: snapshot
+            - method: tag
+              value: heavy
+
+  # -----------------------------------------------------------------
+  # Daily production refresh
+  # -----------------------------------------------------------------
+  - name: prod_daily
+    description: "Daily production refresh - everything except elementary internals + ml training"
+    definition:
+      union:
+        - method: fqn
+          value: "ikks_data_lab"
+        - exclude:
+            - method: package
+              value: elementary
+            - method: package
+              value: dbt_project_evaluator
+            # BQML CREATE MODEL : coûteux et lent, à déclencher
+            # explicitement via `dbt run --select tag:ml:training`.
+            - method: tag
+              value: "ml:training"
+
+  # -----------------------------------------------------------------
+  # ML training - à déclencher explicitement (coût + temps)
+  # -----------------------------------------------------------------
+  - name: ml_training
+    description: "Retrain de tous les modèles BQML (coûteux, à lancer à la main)"
+    definition:
+      method: tag
+      value: "ml:training"

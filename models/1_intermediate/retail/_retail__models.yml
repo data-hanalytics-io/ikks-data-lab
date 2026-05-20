@@ -1,0 +1,142 @@
+version: 2
+
+models:
+  - name: int_retail__tickets_enriched
+    description: |
+      **Couche silver / intermediate** (`ephemeral`).
+      Enrichit les tickets Dotsoft (`stg_dotsoft__tickets`) avec les
+      agrégats au niveau ligne (`stg_dotsoft__lignes_ticket`) pour
+      faire la réconciliation header/lignes en aval.
+
+      Grain : 1 ligne par `id_ticket` Dotsoft.
+      Consommé uniquement par `fct_sales` (gold/retail). Comme c'est
+      un modèle `ephemeral`, il n'est jamais matérialisé en table
+      BigQuery - il est inliné comme CTE dans la requête `fct_sales`.
+    config:
+      tags: ["silver", "intermediate", "domain:retail"]
+    meta:
+      medallion_layer: silver
+      owner: "retail-analytics@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+    columns:
+      - name: id_ticket
+        description: "Identifiant Dotsoft du ticket (grain du modèle)."
+        data_type: string
+      - name: code_consommateur
+        description: "Identifiant client Dotsoft (peut être NULL pour ticket anonyme)."
+        data_type: string
+      - name: code_compte_fidelite
+        description: "Code compte fidélité Dotsoft associé au ticket."
+        data_type: string
+      - name: code_magasin
+        description: "Code magasin Dotsoft (FK -> dim_stores)."
+        data_type: string
+      - name: code_campagne_commerciale_1
+        description: "Code campagne commerciale principale appliquée au ticket."
+        data_type: string
+      - name: code_campagne_commerciale_2
+        description: "Code campagne commerciale secondaire (cumul promo)."
+        data_type: string
+      - name: date_ticket
+        description: "Date du ticket (cast date depuis le texte brut Dotsoft)."
+        data_type: date
+      - name: heure_ticket
+        description: "Heure du ticket (texte brut Dotsoft, format HH:MM:SS)."
+        data_type: string
+      - name: date_commande_reelle_eshop
+        description: "Date réelle de la commande eshop (différente de `date_ticket` pour les commandes web)."
+        data_type: date
+      - name: currency_code
+        description: "Code devise (alias de `devise` source)."
+        data_type: string
+      - name: quantite_nette_ticket
+        description: "Quantité nette du ticket (entête Dotsoft)."
+        data_type: int64
+      - name: quantite_vendue_ticket
+        description: "Quantité vendue du ticket (entête Dotsoft, avant retours)."
+        data_type: int64
+      - name: quantite_retour_ticket
+        description: "Quantité retournée du ticket (entête Dotsoft)."
+        data_type: int64
+      - name: montant_net_ttc_euro
+        description: "Montant net TTC du ticket en EUR (entête Dotsoft)."
+        data_type: numeric
+      - name: montant_net_ttc_devise
+        description: "Montant net TTC dans la devise locale."
+        data_type: numeric
+      - name: montant_net_ht_euro
+        description: "Montant net HT du ticket en EUR."
+        data_type: numeric
+      - name: montant_net_ht_devise
+        description: "Montant net HT dans la devise locale."
+        data_type: numeric
+      - name: montant_remise_ttc_euro
+        description: "Montant total remise TTC en EUR."
+        data_type: numeric
+      - name: montant_remise_ttc_devise
+        description: "Montant total remise TTC dans la devise locale."
+        data_type: numeric
+      - name: montant_remise_ht_euro
+        description: "Montant total remise HT en EUR."
+        data_type: numeric
+      - name: montant_remise_ht_devise
+        description: "Montant total remise HT dans la devise locale."
+        data_type: numeric
+      - name: montant_bon_achat_emis_euro
+        description: "Bons d'achat émis sur ce ticket (EUR)."
+        data_type: numeric
+      - name: montant_bon_achat_util_euro
+        description: "Bons d'achat consommés sur ce ticket (EUR)."
+        data_type: numeric
+      - name: nombre_de_points_utilises
+        description: "Points fidélité utilisés sur ce ticket."
+        data_type: int64
+      - name: nombre_de_points_acquis
+        description: "Points fidélité acquis sur ce ticket."
+        data_type: int64
+      - name: is_sale_period
+        description: "Indicateur (0/1) - ticket en période de soldes (alias source `soldes`)."
+        data_type: int64
+      - name: is_offsale_promo
+        description: "Indicateur (0/1) - ticket avec promo hors solde (alias source `promotion_hors_solde`)."
+        data_type: int64
+      - name: id_caisse
+        description: "Identifiant de la caisse Dotsoft."
+        data_type: string
+      - name: nom_employe
+        description: "Nom de l'employé caisse (à anonymiser en aval si exposition externe)."
+        data_type: string
+      - name: code_barre_ticket
+        description: "Code-barre du ticket."
+        data_type: string
+      - name: line_count
+        description: "Nombre de lignes article sur le ticket (depuis l'agrégat lignes)."
+        data_type: int64
+      - name: agg_quantite_nette
+        description: "Somme des `quantite_nette` depuis les lignes (réconciliation entête)."
+        data_type: int64
+      - name: agg_quantite_vendue
+        description: "Somme des `quantite_vendue` depuis les lignes."
+        data_type: int64
+      - name: agg_quantite_retournee
+        description: "Somme des `quantite_retournee` depuis les lignes."
+        data_type: int64
+      - name: agg_montant_net_ttc_euro
+        description: "Somme `montant_net_ttc_euro` depuis les lignes (réconciliation header/lignes)."
+        data_type: numeric
+      - name: agg_montant_net_ht_euro
+        description: "Somme `montant_net_ht_euro` depuis les lignes."
+        data_type: numeric
+      - name: agg_montant_remise_ttc_euro
+        description: "Somme `montant_remise_ttc_euro` depuis les lignes."
+        data_type: numeric
+      - name: agg_marge_client
+        description: "Somme `marge_client` depuis les lignes (marge totale du ticket)."
+        data_type: numeric
+      - name: _ingested_at
+        description: "Audit : timestamp d'ingestion source."
+        data_type: timestamp
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt."
+        data_type: string

@@ -1,0 +1,223 @@
+version: 2
+
+models:
+  - name: stg_salesforce__consents
+    description: |
+      Couche **silver / staging** de `sfdc_consents`.
+      Types castés, colonnes renommées en snake_case, PII hashées en SHA-256.
+    meta:
+      medallion_layer: silver
+      source_table: sfdc_consents
+      contains_pii: true
+    columns:
+      - name: id
+        description: "Champ source : id."
+        data_tests:
+          - not_null
+          - unique
+      - name: communication_subscription_consent
+        description: "Champ source : communication subscription consent."
+      - name: email_address_hash
+        description: "Champ source : email address."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: update_action
+        description: "Champ source : update action."
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt."
+      - name: _stg_loaded_at
+        description: "Audit : horodatage de matérialisation de la vue staging."
+
+  - name: stg_salesforce__email_engagement
+    description: |
+      Couche **silver / staging** de `sfdc_email_engagement`.
+      Types castés, colonnes renommées en snake_case, PII hashées en SHA-256.
+    meta:
+      medallion_layer: silver
+      source_table: sfdc_email_engagement
+      contains_pii: true
+    columns:
+      - name: id
+        description: "Champ source : id."
+        data_tests:
+          - not_null
+          - unique
+      - name: bounce_reason_text
+        description: "Champ source : bounce reason text."
+      - name: browser_model
+        description: "Champ source : browser model."
+      - name: browser_name
+        description: "Champ source : browser name."
+      - name: bulk_email_message_id
+        description: "Champ source : bulk email message id."
+      - name: complaint_source_name
+        description: "Champ source : complaint source name."
+      - name: contact_point_id
+        description: "Champ source : contact point id."
+      - name: data_source_id
+        description: "Champ source : data source id."
+      - name: data_source_object_id
+        description: "Champ source : data source object id."
+      - name: device_model_name
+        description: "Champ source : device model name."
+      - name: device_type_text
+        description: "Champ source : device type text."
+      - name: digital_content_component_id
+        description: "Champ source : digital content component id."
+      - name: email_bounce_type
+        description: "Champ source : email bounce type."
+      - name: email_client_model
+        description: "Champ source : email client model."
+      - name: email_client_name
+        description: "Champ source : email client name."
+      - name: email_recipient_send_status
+        description: "Champ source : email recipient send status."
+      - name: engagement_action_reason_text
+        description: "Champ source : engagement action reason text."
+      - name: engagement_channel_id
+        description: "Champ source : engagement channel id."
+      - name: engagement_channel_action_id
+        description: "Champ source : engagement channel action id."
+      - name: engagement_channel_type_id
+        description: "Champ source : engagement channel type id."
+      - name: engagement_date_tm
+        description: "Champ source : engagement date tm."
+      - name: flow_element_run_id
+        description: "Champ source : flow element run id."
+      - name: individual_id
+        description: "Champ source : individual id."
+      - name: ipaddress_hash
+        description: "Champ source : ipaddress."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: link_name
+        description: "Champ source : link name."
+      - name: link_url
+        description: "Champ source : link url."
+      - name: osmodel_name
+        description: "Champ source : osmodel name."
+      - name: osname
+        description: "Champ source : osname."
+      - name: personalization_content_id
+        description: "Champ source : personalization content id."
+      - name: personalization_request_id
+        description: "Champ source : personalization request id."
+      - name: recipient_message_id
+        description: "Champ source : recipient message id."
+      - name: resolved_url
+        description: "Champ source : resolved url."
+      - name: sendtime_email_address_hash
+        description: "Champ source : sendtime email address."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: unsubscribe_source_text
+        description: "Champ source : unsubscribe source text."
+      - name: user_agent_text_hash
+        description: "Champ source : user agent text."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: email_address_hash
+        description: "Champ source : email address."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: update_action
+        description: "Champ source : update action."
+      - name: _ingested_at
+        description: "Proxy `_ingested_at` = `engagement_date_tm` (la source Salesforce n'expose pas de timestamp d'ingestion)."
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt."
+      - name: _stg_loaded_at
+        description: "Audit : horodatage de matérialisation de la vue staging."
+
+  - name: stg_salesforce__sms_engagement
+    description: |
+      Couche **silver / staging** de `sfdc_sms_engagement`.
+      Types castés, colonnes renommées en snake_case, PII hashées en SHA-256.
+    meta:
+      medallion_layer: silver
+      source_table: sfdc_sms_engagement
+      contains_pii: true
+    columns:
+      - name: id
+        description: "Champ source : id."
+        data_tests:
+          - not_null
+          - unique
+      - name: bulk_message_id
+        description: "Champ source : bulk message id."
+      - name: contact_point_id
+        description: "Champ source : contact point id."
+      - name: data_source_id
+        description: "Champ source : data source id."
+      - name: data_source_object_id
+        description: "Champ source : data source object id."
+      - name: engagement_action_reason_text
+        description: "Champ source : engagement action reason text."
+      - name: engagement_channel_id
+        description: "Champ source : engagement channel id."
+      - name: engagement_channel_action_id
+        description: "Champ source : engagement channel action id."
+      - name: engagement_channel_type_id
+        description: "Champ source : engagement channel type id."
+      - name: engagement_date_tm
+        description: "Champ source : engagement date tm."
+      - name: error_message_text
+        description: "Champ source : error message text."
+      - name: flow_element_run_id
+        description: "Champ source : flow element run id."
+      - name: individual_id
+        description: "Champ source : individual id."
+      - name: keyword_text
+        description: "Champ source : keyword text."
+      - name: link_name
+        description: "Champ source : link name."
+      - name: link_url
+        description: "Champ source : link url."
+      - name: message_text_hash
+        description: "Champ source : message text."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: message_recipient_send_status
+        description: "Champ source : message recipient send status."
+      - name: message_segment_number
+        description: "Champ source : message segment number."
+      - name: message_segment_total_count
+        description: "Champ source : message segment total count."
+      - name: messaging_error_code
+        description: "Champ source : messaging error code."
+      - name: recipient_message_id
+        description: "Champ source : recipient message id."
+      - name: resolved_url
+        description: "Champ source : resolved url."
+      - name: send_classification_id
+        description: "Champ source : send classification id."
+      - name: send_time_phone_number_hash
+        description: "Champ source : send time phone number."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: sender_code
+        description: "Champ source : sender code."
+      - name: unsubscribe_reason_text
+        description: "Champ source : unsubscribe reason text."
+      - name: unsubscribe_source_name
+        description: "Champ source : unsubscribe source name."
+      - name: user_agent_text_hash
+        description: "Champ source : user agent text."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: update_action
+        description: "Champ source : update action."
+      - name: _ingested_at
+        description: "Proxy `_ingested_at` = `engagement_date_tm` (la source Salesforce n'expose pas de timestamp d'ingestion)."
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt."
+      - name: _stg_loaded_at
+        description: "Audit : horodatage de matérialisation de la vue staging."

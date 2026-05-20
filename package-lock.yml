@@ -1,0 +1,16 @@
+packages:
+  - package: dbt-labs/dbt_utils
+    version: 1.3.3
+  - package: metaplane/dbt_expectations
+    version: 0.10.10
+  - package: dbt-labs/codegen
+    version: 0.14.1
+  - package: dbt-labs/dbt_project_evaluator
+    version: 1.0.2
+  - package: elementary-data/elementary
+    version: 0.23.1
+  - package: dbt-labs/audit_helper
+    version: 0.14.0
+  - package: godatadriven/dbt_date
+    version: 0.15.0
+sha1_hash: c97a6d1682ee2d42dc68e6f05d6edbb0e8940a12

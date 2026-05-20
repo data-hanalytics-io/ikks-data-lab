@@ -1,0 +1,2091 @@
+version: 2
+
+sources:
+  - name: numberly
+    description: |
+      Plateforme CRM Numberly : consommateurs, comptes fidélité, campagnes, envois
+      et reactions. Tables principalement **externes** (CSV / Parquet sur GCS) avec
+      typage natif.
+    database: "{{ var('gcp_project') }}"
+    schema: "{{ var('raw_dataset') }}"
+    loader: numberly_export
+    loaded_at_field: _ingested_at
+    meta:
+      owner: "crm-team@ikks.com"
+      slack_channel: "#data-alerts-crm"
+      sla_hours: 24
+      medallion_layer: bronze
+    tags: ["bronze", "domain:crm", "source:numberly"]
+    freshness:
+      warn_after:  { count: 24, period: hour }
+      error_after: { count: 48, period: hour }
+
+    tables:
+      - name: bons_achat
+        identifier: numberly_bons_achat
+        description: "Source `numberly_bons_achat` - couche bronze."
+        columns:
+          - name: id_coupon
+            description: "Identifiant : coupon."
+            data_type: int64
+            data_tests:
+              - not_null
+              - unique
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: id_client
+            description: "Identifiant : client."
+            data_type: int64
+          - name: type_coupon
+            description: "Type : coupon."
+            data_type: string
+          - name: montant_coupon
+            description: "Montant : coupon."
+            data_type: float64
+          - name: date_debut_validite
+            description: "Date : debut validite."
+            data_type: date
+          - name: date_fin_validite
+            description: "Date : fin validite."
+            data_type: date
+          - name: validite
+            description: "Champ source : validite."
+            data_type: int64
+          - name: code_avantage
+            description: "Code : avantage."
+            data_type: string
+          - name: numcommande
+            description: "Champ source : numcommande."
+            data_type: int64
+          - name: id_magasin
+            description: "Identifiant : magasin."
+            data_type: int64
+          - name: id_produit
+            description: "Identifiant : produit."
+            data_type: int64
+          - name: brule
+            description: "Champ source : brule."
+            data_type: int64
+          - name: date_utilisation
+            description: "Date : utilisation."
+            data_type: date
+          - name: raison_annulation
+            description: "Champ source : raison annulation."
+            data_type: string
+
+      - name: campagnes
+        identifier: numberly_campagnes
+        description: "Source `numberly_campagnes` - couche bronze."
+        columns:
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: canal_envoi
+            description: "Champ source : canal envoi."
+            data_type: string
+          - name: id_campagne
+            description: "Identifiant : campagne."
+            data_type: int64
+          - name: nom_campagne
+            description: "Nom : campagne."
+            data_type: string
+          - name: type_campagne
+            description: "Type : campagne."
+            data_type: string
+          - name: thematique_campagne
+            description: "Champ source : thematique campagne."
+            data_type: string
+          - name: objet_email
+            description: "Champ source : objet email."
+            data_type: string
+          - name: langue_communication
+            description: "Champ source : langue communication."
+            data_type: string
+          - name: saison_campagne
+            description: "Champ source : saison campagne."
+            data_type: string
+          - name: date_envoi
+            description: "Date : envoi."
+            data_type: string
+          - name: heure_envoi
+            description: "Champ source : heure envoi."
+            data_type: string
+
+      - name: campagnes_commerciales
+        identifier: numberly_campagnes_commerciales
+        description: "Source `numberly_campagnes_commerciales` - couche bronze."
+        columns:
+          - name: code_campagne_commerciale
+            description: "Code : campagne commerciale."
+            data_type: int64
+            data_tests:
+              - not_null
+              - unique
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: libelle_campagne
+            description: "Libellé : campagne."
+            data_type: string
+          - name: date_debut
+            description: "Date : debut."
+            data_type: date
+          - name: date_fin
+            description: "Date : fin."
+            data_type: date
+          - name: validite
+            description: "Champ source : validite."
+            data_type: int64
+
+      - name: comptes_fidelite
+        identifier: numberly_comptes_fidelite
+        description: "Source `numberly_comptes_fidelite` - couche bronze."
+        columns:
+          - name: Identifiant_compte_fid
+            description: "Champ source : identifiant compte fid."
+            data_type: int64
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: id_client
+            description: "Identifiant : client."
+            data_type: int64
+          - name: type_comptefidelite
+            description: "Type : comptefidelite."
+            data_type: string
+          - name: Date_Creation_CompteFidelite
+            description: "Date : creation compte fidelite."
+            data_type: date
+          - name: Date_Fin_CompteFidelite
+            description: "Date : fin compte fidelite."
+            data_type: date
+          - name: solde_point
+            description: "Champ source : solde point."
+            data_type: int64
+          - name: Nb_points_acquis
+            description: "Nombre : points acquis."
+            data_type: int64
+          - name: Nb_points_utilises
+            description: "Nombre : points utilises."
+            data_type: int64
+          - name: duree_validite_points
+            description: "Champ source : duree validite points."
+            data_type: int64
+
+      - name: consommateurs
+        identifier: numberly_consommateurs
+        description: "Source `numberly_consommateurs` - couche bronze."
+        # Référentiel CRM principal. La PK logique est (id_client, id_marque)
+        # car un même client peut exister sur plusieurs marques du groupe.
+        data_tests:
+          - dbt_utils.unique_combination_of_columns:
+              combination_of_columns: [id_client, id_marque]
+              severity: warn
+        columns:
+          - name: id_client
+            description: "Identifiant : client."
+            data_type: int64
+            data_tests:
+              - not_null
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: email
+            description: "Champ source : email."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: SHA256Email
+            description: "Champ source : sha256email."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: MD5Email
+            description: "Champ source : md5email."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: TelMobile
+            description: "Champ source : tel mobile."
+            data_type: int64
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: fixe
+            description: "Champ source : fixe."
+            data_type: int64
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: civilite
+            description: "Champ source : civilite."
+            data_type: string
+          - name: nom
+            description: "Champ source : nom."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: prenom
+            description: "Champ source : prenom."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: adresse1
+            description: "Champ source : adresse1."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: adresse2
+            description: "Champ source : adresse2."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: adresse3
+            description: "Champ source : adresse3."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: adresse4
+            description: "Champ source : adresse4."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: cp
+            description: "Champ source : cp."
+            data_type: string
+          - name: ville
+            description: "Champ source : ville."
+            data_type: string
+          - name: pays
+            description: "Champ source : pays."
+            data_type: string
+          - name: dNaissance
+            description: "Date de naissance."
+            data_type: timestamp
+          - name: dCreationCompte
+            description: "Date de création compte."
+            data_type: timestamp
+          - name: dModificationCompte
+            description: "Date de modification compte."
+            data_type: timestamp
+          - name: dPremiereEntreeBaseCRM
+            description: "Date de la première entree base crm."
+            data_type: timestamp
+          - name: estClient
+            description: "Champ source : est client."
+            data_type: int64
+          - name: estFicheMaster
+            description: "Champ source : est fiche master."
+            data_type: int64
+          - name: id_client_master
+            description: "Identifiant : client master."
+            data_type: int64
+          - name: dDerniereInteraction
+            description: "Date de la dernière interaction."
+            data_type: string
+          - name: hardbounce_Email
+            description: "Indicateur hardbounce email."
+            data_type: int64
+          - name: plainte_Email
+            description: "Indicateur plainte email."
+            data_type: int64
+          - name: blacklist_email
+            description: "Indicateur blacklist email."
+            data_type: int64
+          - name: spamtrap_email
+            description: "Indicateur spamtrap email."
+            data_type: int64
+          - name: hardbounce_SMS
+            description: "Indicateur hardbounce sms."
+            data_type: int64
+          - name: blacklist_SMS
+            description: "Indicateur blacklist sms."
+            data_type: int64
+          - name: CompteWeb
+            description: "Champ source : compte web."
+            data_type: int64
+          - name: Id_Client_eshop
+            description: "Identifiant : client eshop."
+            data_type: string
+          - name: Identifiant_compte_fid
+            description: "Champ source : identifiant compte fid."
+            data_type: int64
+          - name: TypeClient
+            description: "Champ source : type client."
+            data_type: string
+          - name: Id_magasin_origine
+            description: "Identifiant : magasin origine."
+            data_type: int64
+          - name: Id_magasin_appartenance
+            description: "Identifiant : magasin appartenance."
+            data_type: int64
+          - name: Id_magasin_appartenance_reel_fermeture
+            description: "Identifiant : magasin appartenance reel fermeture."
+            data_type: int64
+          - name: dPremiereCommande
+            description: "Date de la première commande."
+            data_type: timestamp
+          - name: Num_PremiereCommande
+            description: "Numéro : premiere commande."
+            data_type: int64
+          - name: dPremiereCommande_Boutique
+            description: "Date de la première commande boutique."
+            data_type: timestamp
+          - name: dPremiereCommande_Eshop
+            description: "Date de la première commande eshop."
+            data_type: timestamp
+          - name: dDerniereCommande
+            description: "Date de la dernière commande."
+            data_type: timestamp
+          - name: Num_DerniereCommande
+            description: "Numéro : derniere commande."
+            data_type: int64
+          - name: dDerniereCommande_Boutique
+            description: "Date de la dernière commande boutique."
+            data_type: timestamp
+          - name: dDerniereCommande_Eshop
+            description: "Date de la dernière commande eshop."
+            data_type: timestamp
+          - name: id_magasin_premier_achat
+            description: "Identifiant : magasin premier achat."
+            data_type: int64
+          - name: id_magasin_dernier_achat
+            description: "Identifiant : magasin dernier achat."
+            data_type: int64
+          - name: Client_valide
+            description: "Indicateur (0/1) client : valide."
+            data_type: int64
+          - name: Canal_achat
+            description: "Champ source : canal achat."
+            data_type: string
+          - name: Canal_preference
+            description: "Champ source : canal preference."
+            data_type: string
+          - name: Client_acheteur_multiligne
+            description: "Indicateur (0/1) client : acheteur multiligne."
+            data_type: int64
+          - name: Client_acheteur_multiligne_12DM
+            description: "Indicateur (0/1) client : acheteur multiligne 12dm."
+            data_type: int64
+          - name: Activite_principale
+            description: "Champ source : activite principale."
+            data_type: string
+          - name: Activite_principale_details
+            description: "Champ source : activite principale details."
+            data_type: string
+          - name: age
+            description: "Champ source : age."
+            data_type: int64
+          - name: aEnfant
+            description: "Champ source : a enfant."
+            data_type: int64
+          - name: aEnfantAvecDDN
+            description: "Champ source : a enfant avec ddn."
+            data_type: int64
+          - name: Zone_geographique
+            description: "Champ source : zone geographique."
+            data_type: string
+          - name: Langue_habitation
+            description: "Champ source : langue habitation."
+            data_type: string
+          - name: Langue_magasin
+            description: "Champ source : langue magasin."
+            data_type: string
+          - name: langue_communication
+            description: "Champ source : langue communication."
+            data_type: string
+          - name: appartenance_affilie
+            description: "Champ source : appartenance affilie."
+            data_type: int64
+          - name: pays_appartenance
+            description: "Champ source : pays appartenance."
+            data_type: string
+          - name: dDerniereReactionEmail
+            description: "Date de la dernière reaction email."
+            data_type: timestamp
+          - name: dDerniereOuverture_Consolidee
+            description: "Date de la dernière ouverture consolidee."
+            data_type: timestamp
+          - name: dDernierClic_Consolidee
+            description: "Champ source : d dernier clic consolidee."
+            data_type: timestamp
+          - name: Host
+            description: "Champ source : host."
+            data_type: string
+          - name: Territoire
+            description: "Champ source : territoire."
+            data_type: string
+          - name: consentement_email
+            description: "Consentement : email."
+            data_type: int64
+          - name: consentement_email_date
+            description: "Consentement : email date."
+            data_type: timestamp
+          - name: consentement_email_partenaire
+            description: "Consentement : email partenaire."
+            data_type: int64
+          - name: consentement_email_partenaire_date
+            description: "Consentement : email partenaire date."
+            data_type: timestamp
+          - name: consentement_email_aff
+            description: "Consentement : email aff."
+            data_type: int64
+          - name: consentement_email_aff_date
+            description: "Consentement : email aff date."
+            data_type: timestamp
+          - name: consentement_sms
+            description: "Consentement : sms."
+            data_type: int64
+          - name: consentement_sms_date
+            description: "Consentement : sms date."
+            data_type: timestamp
+          - name: consentement_sms_partenaire
+            description: "Consentement : sms partenaire."
+            data_type: int64
+          - name: consentement_sms_partenaire_date
+            description: "Consentement : sms partenaire date."
+            data_type: timestamp
+          - name: consentement_sms_aff
+            description: "Consentement : sms aff."
+            data_type: int64
+          - name: consentement_sms_aff_date
+            description: "Consentement : sms aff date."
+            data_type: timestamp
+          - name: consentement_postal
+            description: "Consentement : postal."
+            data_type: int64
+          - name: consentement_postal_date
+            description: "Consentement : postal date."
+            data_type: timestamp
+          - name: consentement_postal_partenaire
+            description: "Consentement : postal partenaire."
+            data_type: int64
+          - name: consentement_postal_partenaire_date
+            description: "Consentement : postal partenaire date."
+            data_type: timestamp
+          - name: consentement_postal_aff
+            description: "Consentement : postal aff."
+            data_type: int64
+          - name: consentement_postal_aff_date
+            description: "Consentement : postal aff date."
+            data_type: timestamp
+          - name: consentement_wallet
+            description: "Consentement : wallet."
+            data_type: int64
+          - name: consentement_wallet_date
+            description: "Consentement : wallet date."
+            data_type: timestamp
+          - name: code_client_groupe
+            description: "Code : client groupe."
+            data_type: int64
+          - name: PremiereSourceCollecteAcquisition_Client
+            description: "Champ source : premiere source collecte acquisition client."
+            data_type: string
+          - name: dPremiereSourceCollecteAcquisition_Client
+            description: "Date de la première source collecte acquisition client."
+            data_type: timestamp
+          - name: reaction_3_mois
+            description: "Indicateur (0/1) réaction : 3 mois."
+            data_type: int64
+          - name: reaction_6_mois
+            description: "Indicateur (0/1) réaction : 6 mois."
+            data_type: int64
+          - name: reaction_12_mois
+            description: "Indicateur (0/1) réaction : 12 mois."
+            data_type: int64
+          - name: type_boutique_appartenance
+            description: "Type : boutique appartenance."
+            data_type: string
+          - name: actif_12_mois
+            description: "Indicateur (0/1) actif : 12 mois."
+            data_type: int64
+          - name: actif_12_mois_femme
+            description: "Indicateur (0/1) actif : 12 mois femme."
+            data_type: int64
+          - name: actif_12_mois_homme
+            description: "Indicateur (0/1) actif : 12 mois homme."
+            data_type: int64
+          - name: actif_12_mois_enfant
+            description: "Indicateur (0/1) actif : 12 mois enfant."
+            data_type: int64
+          - name: actif_12_mois_femme_ICODE
+            description: "Indicateur (0/1) actif : 12 mois femme icode."
+            data_type: int64
+          - name: actif_12_mois_femme_IKKS
+            description: "Indicateur (0/1) actif : 12 mois femme ikks."
+            data_type: int64
+          - name: actif_12_mois_femme_ONESTEP
+            description: "Indicateur (0/1) actif : 12 mois femme onestep."
+            data_type: int64
+          - name: Code_commune
+            description: "Code : commune."
+            data_type: string
+          - name: Tranche_age
+            description: "Champ source : tranche age."
+            data_type: string
+          - name: CA_NET_TTC_12_DM
+            description: "Chiffre d'affaires : net ttc 12 dm."
+            data_type: float64
+          - name: CA_NET_TTC_12_DM_BOUTIQUE_APPARTENANCE
+            description: "Chiffre d'affaires : net ttc 12 dm boutique appartenance."
+            data_type: float64
+          - name: Regroupement_pays
+            description: "Champ source : regroupement pays."
+            data_type: string
+          - name: canal_premier_ticket
+            description: "Champ source : canal premier ticket."
+            data_type: string
+          - name: id_magasin_origine_cluster
+            description: "Identifiant : magasin origine cluster."
+            data_type: int64
+          - name: dCreationCompte_cluster
+            description: "Date de création compte cluster."
+            data_type: timestamp
+          - name: dModificationCompte_cluster
+            description: "Date de modification compte cluster."
+            data_type: timestamp
+          - name: dPremiereEntreeBaseCRM_cluster
+            description: "Date de la première entree base crm cluster."
+            data_type: timestamp
+
+      - name: curated_consommateurs_segmentes
+        identifier: numberly_curated_consommateurs_segmentes
+        description: "Source `numberly_curated_consommateurs_segmentes` - couche bronze."
+        columns:
+          - name: id_client
+            description: "Identifiant : client."
+            data_type: int64
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: email
+            description: "Champ source : email."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: SHA256Email
+            description: "Champ source : sha256email."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: MD5Email
+            description: "Champ source : md5email."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: TelMobile
+            description: "Champ source : tel mobile."
+            data_type: int64
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: fixe
+            description: "Champ source : fixe."
+            data_type: int64
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: civilite
+            description: "Champ source : civilite."
+            data_type: string
+          - name: nom
+            description: "Champ source : nom."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: prenom
+            description: "Champ source : prenom."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: adresse1
+            description: "Champ source : adresse1."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: adresse2
+            description: "Champ source : adresse2."
+            data_type: bool
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: adresse3
+            description: "Champ source : adresse3."
+            data_type: bool
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: adresse4
+            description: "Champ source : adresse4."
+            data_type: bool
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: cp
+            description: "Champ source : cp."
+            data_type: string
+          - name: ville
+            description: "Champ source : ville."
+            data_type: string
+          - name: pays
+            description: "Champ source : pays."
+            data_type: string
+          - name: dNaissance
+            description: "Date de naissance."
+            data_type: timestamp
+          - name: dCreationCompte
+            description: "Date de création compte."
+            data_type: timestamp
+          - name: dModificationCompte
+            description: "Date de modification compte."
+            data_type: timestamp
+          - name: dPremiereEntreeBaseCRM
+            description: "Date de la première entree base crm."
+            data_type: timestamp
+          - name: estClient
+            description: "Champ source : est client."
+            data_type: int64
+          - name: estFicheMaster
+            description: "Champ source : est fiche master."
+            data_type: int64
+          - name: id_client_master
+            description: "Identifiant : client master."
+            data_type: int64
+          - name: dDerniereInteraction
+            description: "Date de la dernière interaction."
+            data_type: bool
+          - name: hardbounce_Email
+            description: "Indicateur hardbounce email."
+            data_type: int64
+          - name: plainte_Email
+            description: "Indicateur plainte email."
+            data_type: int64
+          - name: blacklist_email
+            description: "Indicateur blacklist email."
+            data_type: int64
+          - name: spamtrap_email
+            description: "Indicateur spamtrap email."
+            data_type: int64
+          - name: hardbounce_SMS
+            description: "Indicateur hardbounce sms."
+            data_type: int64
+          - name: blacklist_SMS
+            description: "Indicateur blacklist sms."
+            data_type: int64
+          - name: CompteWeb
+            description: "Champ source : compte web."
+            data_type: int64
+          - name: Id_Client_eshop
+            description: "Identifiant : client eshop."
+            data_type: string
+          - name: Identifiant_compte_fid
+            description: "Champ source : identifiant compte fid."
+            data_type: int64
+          - name: TypeClient
+            description: "Champ source : type client."
+            data_type: string
+          - name: Id_magasin_origine
+            description: "Identifiant : magasin origine."
+            data_type: int64
+          - name: Id_magasin_appartenance
+            description: "Identifiant : magasin appartenance."
+            data_type: int64
+          - name: Id_magasin_appartenance_reel_fermeture
+            description: "Identifiant : magasin appartenance reel fermeture."
+            data_type: int64
+          - name: dPremiereCommande
+            description: "Date de la première commande."
+            data_type: timestamp
+          - name: Num_PremiereCommande
+            description: "Numéro : premiere commande."
+            data_type: int64
+          - name: dPremiereCommande_Boutique
+            description: "Date de la première commande boutique."
+            data_type: timestamp
+          - name: dPremiereCommande_Eshop
+            description: "Date de la première commande eshop."
+            data_type: timestamp
+          - name: dDerniereCommande
+            description: "Date de la dernière commande."
+            data_type: timestamp
+          - name: Num_DerniereCommande
+            description: "Numéro : derniere commande."
+            data_type: int64
+          - name: dDerniereCommande_Boutique
+            description: "Date de la dernière commande boutique."
+            data_type: timestamp
+          - name: dDerniereCommande_Eshop
+            description: "Date de la dernière commande eshop."
+            data_type: timestamp
+          - name: id_magasin_premier_achat
+            description: "Identifiant : magasin premier achat."
+            data_type: int64
+          - name: id_magasin_dernier_achat
+            description: "Identifiant : magasin dernier achat."
+            data_type: int64
+          - name: Client_valide
+            description: "Indicateur (0/1) client : valide."
+            data_type: int64
+          - name: Canal_achat
+            description: "Champ source : canal achat."
+            data_type: string
+          - name: Canal_preference
+            description: "Champ source : canal preference."
+            data_type: string
+          - name: Client_acheteur_multiligne
+            description: "Indicateur (0/1) client : acheteur multiligne."
+            data_type: int64
+          - name: Client_acheteur_multiligne_12DM
+            description: "Indicateur (0/1) client : acheteur multiligne 12dm."
+            data_type: int64
+          - name: Activite_principale
+            description: "Champ source : activite principale."
+            data_type: string
+          - name: Activite_principale_details
+            description: "Champ source : activite principale details."
+            data_type: string
+          - name: age
+            description: "Champ source : age."
+            data_type: int64
+          - name: aEnfant
+            description: "Champ source : a enfant."
+            data_type: int64
+          - name: aEnfantAvecDDN
+            description: "Champ source : a enfant avec ddn."
+            data_type: int64
+          - name: Zone_geographique
+            description: "Champ source : zone geographique."
+            data_type: string
+          - name: Langue_habitation
+            description: "Champ source : langue habitation."
+            data_type: string
+          - name: Langue_magasin
+            description: "Champ source : langue magasin."
+            data_type: string
+          - name: langue_communication
+            description: "Champ source : langue communication."
+            data_type: string
+          - name: appartenance_affilie
+            description: "Champ source : appartenance affilie."
+            data_type: int64
+          - name: pays_appartenance
+            description: "Champ source : pays appartenance."
+            data_type: string
+          - name: dDerniereReactionEmail
+            description: "Date de la dernière reaction email."
+            data_type: timestamp
+          - name: dDerniereOuverture_Consolidee
+            description: "Date de la dernière ouverture consolidee."
+            data_type: timestamp
+          - name: dDernierClic_Consolidee
+            description: "Champ source : d dernier clic consolidee."
+            data_type: timestamp
+          - name: Host
+            description: "Champ source : host."
+            data_type: string
+          - name: Territoire
+            description: "Champ source : territoire."
+            data_type: string
+          - name: consentement_email
+            description: "Consentement : email."
+            data_type: int64
+          - name: consentement_email_date
+            description: "Consentement : email date."
+            data_type: timestamp
+          - name: consentement_email_partenaire
+            description: "Consentement : email partenaire."
+            data_type: int64
+          - name: consentement_email_partenaire_date
+            description: "Consentement : email partenaire date."
+            data_type: timestamp
+          - name: consentement_email_aff
+            description: "Consentement : email aff."
+            data_type: int64
+          - name: consentement_email_aff_date
+            description: "Consentement : email aff date."
+            data_type: timestamp
+          - name: consentement_sms
+            description: "Consentement : sms."
+            data_type: int64
+          - name: consentement_sms_date
+            description: "Consentement : sms date."
+            data_type: timestamp
+          - name: consentement_sms_partenaire
+            description: "Consentement : sms partenaire."
+            data_type: int64
+          - name: consentement_sms_partenaire_date
+            description: "Consentement : sms partenaire date."
+            data_type: timestamp
+          - name: consentement_sms_aff
+            description: "Consentement : sms aff."
+            data_type: int64
+          - name: consentement_sms_aff_date
+            description: "Consentement : sms aff date."
+            data_type: timestamp
+          - name: consentement_postal
+            description: "Consentement : postal."
+            data_type: int64
+          - name: consentement_postal_date
+            description: "Consentement : postal date."
+            data_type: timestamp
+          - name: consentement_postal_partenaire
+            description: "Consentement : postal partenaire."
+            data_type: int64
+          - name: consentement_postal_partenaire_date
+            description: "Consentement : postal partenaire date."
+            data_type: timestamp
+          - name: consentement_postal_aff
+            description: "Consentement : postal aff."
+            data_type: int64
+          - name: consentement_postal_aff_date
+            description: "Consentement : postal aff date."
+            data_type: timestamp
+          - name: consentement_wallet
+            description: "Consentement : wallet."
+            data_type: int64
+          - name: consentement_wallet_date
+            description: "Consentement : wallet date."
+            data_type: timestamp
+          - name: code_client_groupe
+            description: "Code : client groupe."
+            data_type: int64
+          - name: PremiereSourceCollecteAcquisition_Client
+            description: "Champ source : premiere source collecte acquisition client."
+            data_type: string
+          - name: dPremiereSourceCollecteAcquisition_Client
+            description: "Date de la première source collecte acquisition client."
+            data_type: timestamp
+          - name: reaction_3_mois
+            description: "Indicateur (0/1) réaction : 3 mois."
+            data_type: int64
+          - name: reaction_6_mois
+            description: "Indicateur (0/1) réaction : 6 mois."
+            data_type: int64
+          - name: reaction_12_mois
+            description: "Indicateur (0/1) réaction : 12 mois."
+            data_type: int64
+          - name: type_boutique_appartenance
+            description: "Type : boutique appartenance."
+            data_type: string
+          - name: actif_12_mois
+            description: "Indicateur (0/1) actif : 12 mois."
+            data_type: int64
+          - name: actif_12_mois_femme
+            description: "Indicateur (0/1) actif : 12 mois femme."
+            data_type: int64
+          - name: actif_12_mois_homme
+            description: "Indicateur (0/1) actif : 12 mois homme."
+            data_type: int64
+          - name: actif_12_mois_enfant
+            description: "Indicateur (0/1) actif : 12 mois enfant."
+            data_type: int64
+          - name: actif_12_mois_femme_ICODE
+            description: "Indicateur (0/1) actif : 12 mois femme icode."
+            data_type: int64
+          - name: actif_12_mois_femme_IKKS
+            description: "Indicateur (0/1) actif : 12 mois femme ikks."
+            data_type: int64
+          - name: actif_12_mois_femme_ONESTEP
+            description: "Indicateur (0/1) actif : 12 mois femme onestep."
+            data_type: int64
+          - name: Code_commune
+            description: "Code : commune."
+            data_type: string
+          - name: Tranche_age
+            description: "Champ source : tranche age."
+            data_type: string
+          - name: CA_NET_TTC_12_DM
+            description: "Chiffre d'affaires : net ttc 12 dm."
+            data_type: float64
+          - name: CA_NET_TTC_12_DM_BOUTIQUE_APPARTENANCE
+            description: "Chiffre d'affaires : net ttc 12 dm boutique appartenance."
+            data_type: float64
+          - name: Regroupement_pays
+            description: "Champ source : regroupement pays."
+            data_type: string
+          - name: canal_premier_ticket
+            description: "Champ source : canal premier ticket."
+            data_type: string
+          - name: id_magasin_origine_cluster
+            description: "Identifiant : magasin origine cluster."
+            data_type: int64
+          - name: dCreationCompte_cluster
+            description: "Date de création compte cluster."
+            data_type: timestamp
+          - name: dModificationCompte_cluster
+            description: "Date de modification compte cluster."
+            data_type: timestamp
+          - name: dPremiereEntreeBaseCRM_cluster
+            description: "Date de la première entree base crm cluster."
+            data_type: timestamp
+          - name: nom_magasin
+            description: "Nom : magasin."
+            data_type: string
+          - name: enseigne
+            description: "Champ source : enseigne."
+            data_type: string
+          - name: email_magasin
+            description: "Champ source : email magasin."
+            data_type: string
+          - name: statut_segmentation_marque
+            description: "Statut : segmentation marque."
+            data_type: string
+          - name: statut_segmentation_eshop
+            description: "Statut : segmentation eshop."
+            data_type: string
+          - name: statut_segmentation_produits_homme
+            description: "Statut : segmentation produits homme."
+            data_type: string
+          - name: statut_segmentation_produits_femme
+            description: "Statut : segmentation produits femme."
+            data_type: string
+          - name: statut_segmentation_produits_enfant
+            description: "Statut : segmentation produits enfant."
+            data_type: string
+          - name: statut_segmentation_rfm
+            description: "Statut : segmentation rfm."
+            data_type: string
+          - name: segmentation_ICODE_eshop
+            description: "Champ source : segmentation icode eshop."
+            data_type: string
+          - name: dNaissance_c
+            description: "Date de naissance – c."
+            data_type: string
+          - name: OPTIN_email
+            description: "Champ source : optin email."
+            data_type: float64
+          - name: OPTIN_sms
+            description: "Champ source : optin sms."
+            data_type: float64
+          - name: email_Ret
+            description: "Champ source : email ret."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: Mobile
+            description: "Champ source : mobile."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: dDerniereCommande_dt
+            description: "Date de la dernière commande dt."
+            data_type: date
+          - name: seg
+            description: "Champ source : seg."
+            data_type: string
+          - name: TOP30
+            description: "Champ source : top30."
+            data_type: string
+          - name: TOP10
+            description: "Champ source : top10."
+            data_type: string
+          - name: TOP30_ICODE_eshop
+            description: "Champ source : top30 icode eshop."
+            data_type: string
+          - name: TOP10_ICODE_eshop
+            description: "Champ source : top10 icode eshop."
+            data_type: string
+          - name: dossier_fichier
+            description: "Champ source : dossier fichier."
+            data_type: string
+          - name: ISO3166
+            description: "Champ source : iso3166."
+            data_type: string
+
+      - name: enfants
+        identifier: numberly_enfants
+        description: "Source `numberly_enfants` - couche bronze."
+        columns:
+          - name: id_uc_enfants
+            description: "Identifiant : uc enfants."
+            data_type: string
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: id_client
+            description: "Identifiant : client."
+            data_type: int64
+          - name: id_enfant
+            description: "Identifiant : enfant."
+            data_type: int64
+          - name: nom_enfant
+            description: "Nom : enfant."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: prenom_enfant
+            description: "Champ source : prenom enfant."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: sexe_enfant
+            description: "Champ source : sexe enfant."
+            data_type: string
+          - name: dNaissance_enfant
+            description: "Date de naissance – enfant."
+            data_type: date
+          - name: lien_parente
+            description: "Champ source : lien parente."
+            data_type: string
+          - name: actif
+            description: "Champ source : actif."
+            data_type: int64
+
+      - name: envois
+        identifier: numberly_envois
+        description: "Source `numberly_envois` - couche bronze."
+        columns:
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: canal_envoi
+            description: "Champ source : canal envoi."
+            data_type: string
+          - name: contact
+            description: "Champ source : contact."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: id_campagne
+            description: "Identifiant : campagne."
+            data_type: int64
+          - name: date_envoi
+            description: "Date : envoi."
+            data_type: date
+          - name: id_client
+            description: "Identifiant : client."
+            data_type: int64
+          - name: id_envoi
+            description: "Identifiant : envoi."
+            data_type: int64
+          - name: hardbounce
+            description: "Champ source : hardbounce."
+            data_type: int64
+          - name: softbounce
+            description: "Champ source : softbounce."
+            data_type: int64
+          - name: feedbackloop
+            description: "Champ source : feedbackloop."
+            data_type: int64
+          - name: pays_appartenance
+            description: "Champ source : pays appartenance."
+            data_type: string
+          - name: langue_communication
+            description: "Champ source : langue communication."
+            data_type: string
+
+      - name: events
+        identifier: numberly_events
+        description: "Source `numberly_events` - couche bronze."
+        columns:
+          - name: event_ts
+            description: "Champ source : event ts."
+            data_type: timestamp
+          - name: brand
+            description: "Champ source : brand."
+            data_type: string
+          - name: channel
+            description: "Champ source : channel."
+            data_type: string
+          - name: event_type
+            description: "Champ source : event type."
+            data_type: string
+          - name: email
+            description: "Champ source : email."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: phone
+            description: "Champ source : phone."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: campaign_id
+            description: "Champ source : campaign id."
+            data_type: string
+          - name: message_id
+            description: "Champ source : message id."
+            data_type: string
+          - name: url
+            description: "Champ source : url."
+            data_type: string
+          - name: bounce_type
+            description: "Champ source : bounce type."
+            data_type: string
+          - name: raw
+            description: "Champ source : raw."
+            data_type: json
+
+      - name: magasins
+        identifier: numberly_magasins
+        description: "Source `numberly_magasins` - couche bronze."
+        columns:
+          - name: id_magasin
+            description: "Identifiant : magasin."
+            data_type: int64
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: nom_magasin
+            description: "Nom : magasin."
+            data_type: string
+          - name: validite
+            description: "Champ source : validite."
+            data_type: int64
+          - name: enseigne
+            description: "Champ source : enseigne."
+            data_type: string
+          - name: adresse
+            description: "Champ source : adresse."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: code_postal
+            description: "Code : postal."
+            data_type: string
+          - name: ville
+            description: "Champ source : ville."
+            data_type: string
+          - name: pays
+            description: "Champ source : pays."
+            data_type: string
+          - name: region
+            description: "Champ source : region."
+            data_type: string
+          - name: grande_region
+            description: "Champ source : grande region."
+            data_type: string
+          - name: estMagasinWeb
+            description: "Champ source : est magasin web."
+            data_type: int64
+          - name: type_magasin
+            description: "Type : magasin."
+            data_type: string
+          - name: estOuvertDimanche
+            description: "Champ source : est ouvert dimanche."
+            data_type: int64
+          - name: telephone_magasin
+            description: "Champ source : telephone magasin."
+            data_type: string
+          - name: email_magasin
+            description: "Champ source : email magasin."
+            data_type: string
+          - name: date_ouverture
+            description: "Date : ouverture."
+            data_type: date
+          - name: date_fermeture
+            description: "Date : fermeture."
+            data_type: date
+          - name: canal_vente
+            description: "Champ source : canal vente."
+            data_type: string
+
+      - name: processed_consommateurs
+        identifier: numberly_processed_consommateurs
+        description: "Source `numberly_processed_consommateurs` - couche bronze."
+        columns:
+          - name: id_client
+            description: "Identifiant : client."
+            data_type: int64
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: email
+            description: "Champ source : email."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: SHA256Email
+            description: "Champ source : sha256email."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: MD5Email
+            description: "Champ source : md5email."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: TelMobile
+            description: "Champ source : tel mobile."
+            data_type: int64
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: fixe
+            description: "Champ source : fixe."
+            data_type: int64
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: civilite
+            description: "Champ source : civilite."
+            data_type: string
+          - name: nom
+            description: "Champ source : nom."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: prenom
+            description: "Champ source : prenom."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: adresse1
+            description: "Champ source : adresse1."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: adresse2
+            description: "Champ source : adresse2."
+            data_type: bool
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: adresse3
+            description: "Champ source : adresse3."
+            data_type: bool
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: adresse4
+            description: "Champ source : adresse4."
+            data_type: bool
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: cp
+            description: "Champ source : cp."
+            data_type: string
+          - name: ville
+            description: "Champ source : ville."
+            data_type: string
+          - name: pays
+            description: "Champ source : pays."
+            data_type: string
+          - name: dNaissance
+            description: "Date de naissance."
+            data_type: timestamp
+          - name: dCreationCompte
+            description: "Date de création compte."
+            data_type: timestamp
+          - name: dModificationCompte
+            description: "Date de modification compte."
+            data_type: timestamp
+          - name: dPremiereEntreeBaseCRM
+            description: "Date de la première entree base crm."
+            data_type: timestamp
+          - name: estClient
+            description: "Champ source : est client."
+            data_type: int64
+          - name: estFicheMaster
+            description: "Champ source : est fiche master."
+            data_type: int64
+          - name: id_client_master
+            description: "Identifiant : client master."
+            data_type: int64
+          - name: dDerniereInteraction
+            description: "Date de la dernière interaction."
+            data_type: bool
+          - name: hardbounce_Email
+            description: "Indicateur hardbounce email."
+            data_type: int64
+          - name: plainte_Email
+            description: "Indicateur plainte email."
+            data_type: int64
+          - name: blacklist_email
+            description: "Indicateur blacklist email."
+            data_type: int64
+          - name: spamtrap_email
+            description: "Indicateur spamtrap email."
+            data_type: int64
+          - name: hardbounce_SMS
+            description: "Indicateur hardbounce sms."
+            data_type: int64
+          - name: blacklist_SMS
+            description: "Indicateur blacklist sms."
+            data_type: int64
+          - name: CompteWeb
+            description: "Champ source : compte web."
+            data_type: int64
+          - name: Id_Client_eshop
+            description: "Identifiant : client eshop."
+            data_type: string
+          - name: Identifiant_compte_fid
+            description: "Champ source : identifiant compte fid."
+            data_type: int64
+          - name: TypeClient
+            description: "Champ source : type client."
+            data_type: string
+          - name: Id_magasin_origine
+            description: "Identifiant : magasin origine."
+            data_type: int64
+          - name: Id_magasin_appartenance
+            description: "Identifiant : magasin appartenance."
+            data_type: int64
+          - name: Id_magasin_appartenance_reel_fermeture
+            description: "Identifiant : magasin appartenance reel fermeture."
+            data_type: int64
+          - name: dPremiereCommande
+            description: "Date de la première commande."
+            data_type: timestamp
+          - name: Num_PremiereCommande
+            description: "Numéro : premiere commande."
+            data_type: int64
+          - name: dPremiereCommande_Boutique
+            description: "Date de la première commande boutique."
+            data_type: timestamp
+          - name: dPremiereCommande_Eshop
+            description: "Date de la première commande eshop."
+            data_type: timestamp
+          - name: dDerniereCommande
+            description: "Date de la dernière commande."
+            data_type: timestamp
+          - name: Num_DerniereCommande
+            description: "Numéro : derniere commande."
+            data_type: int64
+          - name: dDerniereCommande_Boutique
+            description: "Date de la dernière commande boutique."
+            data_type: timestamp
+          - name: dDerniereCommande_Eshop
+            description: "Date de la dernière commande eshop."
+            data_type: timestamp
+          - name: id_magasin_premier_achat
+            description: "Identifiant : magasin premier achat."
+            data_type: int64
+          - name: id_magasin_dernier_achat
+            description: "Identifiant : magasin dernier achat."
+            data_type: int64
+          - name: Client_valide
+            description: "Indicateur (0/1) client : valide."
+            data_type: int64
+          - name: Canal_achat
+            description: "Champ source : canal achat."
+            data_type: string
+          - name: Canal_preference
+            description: "Champ source : canal preference."
+            data_type: string
+          - name: Client_acheteur_multiligne
+            description: "Indicateur (0/1) client : acheteur multiligne."
+            data_type: int64
+          - name: Client_acheteur_multiligne_12DM
+            description: "Indicateur (0/1) client : acheteur multiligne 12dm."
+            data_type: int64
+          - name: Activite_principale
+            description: "Champ source : activite principale."
+            data_type: string
+          - name: Activite_principale_details
+            description: "Champ source : activite principale details."
+            data_type: string
+          - name: age
+            description: "Champ source : age."
+            data_type: int64
+          - name: aEnfant
+            description: "Champ source : a enfant."
+            data_type: int64
+          - name: aEnfantAvecDDN
+            description: "Champ source : a enfant avec ddn."
+            data_type: int64
+          - name: Zone_geographique
+            description: "Champ source : zone geographique."
+            data_type: string
+          - name: Langue_habitation
+            description: "Champ source : langue habitation."
+            data_type: string
+          - name: Langue_magasin
+            description: "Champ source : langue magasin."
+            data_type: string
+          - name: langue_communication
+            description: "Champ source : langue communication."
+            data_type: string
+          - name: appartenance_affilie
+            description: "Champ source : appartenance affilie."
+            data_type: int64
+          - name: pays_appartenance
+            description: "Champ source : pays appartenance."
+            data_type: string
+          - name: dDerniereReactionEmail
+            description: "Date de la dernière reaction email."
+            data_type: timestamp
+          - name: dDerniereOuverture_Consolidee
+            description: "Date de la dernière ouverture consolidee."
+            data_type: timestamp
+          - name: dDernierClic_Consolidee
+            description: "Champ source : d dernier clic consolidee."
+            data_type: timestamp
+          - name: Host
+            description: "Champ source : host."
+            data_type: string
+          - name: Territoire
+            description: "Champ source : territoire."
+            data_type: string
+          - name: consentement_email
+            description: "Consentement : email."
+            data_type: int64
+          - name: consentement_email_date
+            description: "Consentement : email date."
+            data_type: timestamp
+          - name: consentement_email_partenaire
+            description: "Consentement : email partenaire."
+            data_type: int64
+          - name: consentement_email_partenaire_date
+            description: "Consentement : email partenaire date."
+            data_type: timestamp
+          - name: consentement_email_aff
+            description: "Consentement : email aff."
+            data_type: int64
+          - name: consentement_email_aff_date
+            description: "Consentement : email aff date."
+            data_type: timestamp
+          - name: consentement_sms
+            description: "Consentement : sms."
+            data_type: int64
+          - name: consentement_sms_date
+            description: "Consentement : sms date."
+            data_type: timestamp
+          - name: consentement_sms_partenaire
+            description: "Consentement : sms partenaire."
+            data_type: int64
+          - name: consentement_sms_partenaire_date
+            description: "Consentement : sms partenaire date."
+            data_type: timestamp
+          - name: consentement_sms_aff
+            description: "Consentement : sms aff."
+            data_type: int64
+          - name: consentement_sms_aff_date
+            description: "Consentement : sms aff date."
+            data_type: timestamp
+          - name: consentement_postal
+            description: "Consentement : postal."
+            data_type: int64
+          - name: consentement_postal_date
+            description: "Consentement : postal date."
+            data_type: timestamp
+          - name: consentement_postal_partenaire
+            description: "Consentement : postal partenaire."
+            data_type: int64
+          - name: consentement_postal_partenaire_date
+            description: "Consentement : postal partenaire date."
+            data_type: timestamp
+          - name: consentement_postal_aff
+            description: "Consentement : postal aff."
+            data_type: int64
+          - name: consentement_postal_aff_date
+            description: "Consentement : postal aff date."
+            data_type: timestamp
+          - name: consentement_wallet
+            description: "Consentement : wallet."
+            data_type: int64
+          - name: consentement_wallet_date
+            description: "Consentement : wallet date."
+            data_type: timestamp
+          - name: code_client_groupe
+            description: "Code : client groupe."
+            data_type: int64
+          - name: PremiereSourceCollecteAcquisition_Client
+            description: "Champ source : premiere source collecte acquisition client."
+            data_type: string
+          - name: dPremiereSourceCollecteAcquisition_Client
+            description: "Date de la première source collecte acquisition client."
+            data_type: timestamp
+          - name: reaction_3_mois
+            description: "Indicateur (0/1) réaction : 3 mois."
+            data_type: int64
+          - name: reaction_6_mois
+            description: "Indicateur (0/1) réaction : 6 mois."
+            data_type: int64
+          - name: reaction_12_mois
+            description: "Indicateur (0/1) réaction : 12 mois."
+            data_type: int64
+          - name: type_boutique_appartenance
+            description: "Type : boutique appartenance."
+            data_type: string
+          - name: actif_12_mois
+            description: "Indicateur (0/1) actif : 12 mois."
+            data_type: int64
+          - name: actif_12_mois_femme
+            description: "Indicateur (0/1) actif : 12 mois femme."
+            data_type: int64
+          - name: actif_12_mois_homme
+            description: "Indicateur (0/1) actif : 12 mois homme."
+            data_type: int64
+          - name: actif_12_mois_enfant
+            description: "Indicateur (0/1) actif : 12 mois enfant."
+            data_type: int64
+          - name: actif_12_mois_femme_ICODE
+            description: "Indicateur (0/1) actif : 12 mois femme icode."
+            data_type: int64
+          - name: actif_12_mois_femme_IKKS
+            description: "Indicateur (0/1) actif : 12 mois femme ikks."
+            data_type: int64
+          - name: actif_12_mois_femme_ONESTEP
+            description: "Indicateur (0/1) actif : 12 mois femme onestep."
+            data_type: int64
+          - name: Code_commune
+            description: "Code : commune."
+            data_type: string
+          - name: Tranche_age
+            description: "Champ source : tranche age."
+            data_type: string
+          - name: CA_NET_TTC_12_DM
+            description: "Chiffre d'affaires : net ttc 12 dm."
+            data_type: float64
+          - name: CA_NET_TTC_12_DM_BOUTIQUE_APPARTENANCE
+            description: "Chiffre d'affaires : net ttc 12 dm boutique appartenance."
+            data_type: float64
+          - name: Regroupement_pays
+            description: "Champ source : regroupement pays."
+            data_type: string
+          - name: canal_premier_ticket
+            description: "Champ source : canal premier ticket."
+            data_type: string
+          - name: id_magasin_origine_cluster
+            description: "Identifiant : magasin origine cluster."
+            data_type: int64
+          - name: dCreationCompte_cluster
+            description: "Date de création compte cluster."
+            data_type: timestamp
+          - name: dModificationCompte_cluster
+            description: "Date de modification compte cluster."
+            data_type: timestamp
+          - name: dPremiereEntreeBaseCRM_cluster
+            description: "Date de la première entree base crm cluster."
+            data_type: timestamp
+
+      - name: processed_reactions
+        identifier: numberly_processed_reactions
+        description: "Source `numberly_processed_reactions` - couche bronze."
+        columns:
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: canal_envoi
+            description: "Champ source : canal envoi."
+            data_type: string
+          - name: contact
+            description: "Champ source : contact."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: id_campagne
+            description: "Identifiant : campagne."
+            data_type: int64
+          - name: id_client
+            description: "Identifiant : client."
+            data_type: int64
+          - name: id_envoi
+            description: "Identifiant : envoi."
+            data_type: int64
+          - name: type_reaction
+            description: "Type : reaction."
+            data_type: string
+          - name: date_reaction
+            description: "Date : reaction."
+            data_type: timestamp
+          - name: pays_appartenance
+            description: "Champ source : pays appartenance."
+            data_type: string
+          - name: langue_communication
+            description: "Champ source : langue communication."
+            data_type: string
+
+      - name: produits
+        identifier: numberly_produits
+        description: "Source `numberly_produits` - couche bronze."
+        columns:
+          - name: code_rct
+            description: "Code : rct."
+            data_type: int64
+          - name: code_article_coloris
+            description: "Code : article coloris."
+            data_type: string
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: code_saison
+            description: "Code : saison."
+            data_type: string
+          - name: libelle_saison
+            description: "Libellé : saison."
+            data_type: string
+          - name: libelle_produit
+            description: "Libellé : produit."
+            data_type: string
+          - name: code_article
+            description: "Code : article."
+            data_type: string
+          - name: libelle_article
+            description: "Libellé : article."
+            data_type: string
+          - name: libelle_typeproduit
+            description: "Libellé : typeproduit."
+            data_type: string
+          - name: code_activite
+            description: "Code : activite."
+            data_type: string
+          - name: libelle_activite
+            description: "Libellé : activite."
+            data_type: string
+          - name: code_coloris
+            description: "Code : coloris."
+            data_type: string
+          - name: libelle_coloris_commercial
+            description: "Libellé : coloris commercial."
+            data_type: string
+          - name: code_famille
+            description: "Code : famille."
+            data_type: string
+          - name: libelle_famille
+            description: "Libellé : famille."
+            data_type: string
+          - name: code_forme
+            description: "Code : forme."
+            data_type: int64
+          - name: libelle_forme
+            description: "Libellé : forme."
+            data_type: string
+          - name: code_sous_forme
+            description: "Code : sous forme."
+            data_type: string
+          - name: libelle_sous_forme
+            description: "Libellé : sous forme."
+            data_type: string
+          - name: code_secteur_activite
+            description: "Code : secteur activite."
+            data_type: string
+          - name: libelle_secteur_activite
+            description: "Libellé : secteur activite."
+            data_type: string
+          - name: code_taille
+            description: "Code : taille."
+            data_type: string
+          - name: code_genre
+            description: "Code : genre."
+            data_type: string
+          - name: libelle_genre
+            description: "Libellé : genre."
+            data_type: string
+          - name: code_marque_produit
+            description: "Code : marque produit."
+            data_type: string
+          - name: libelle_marque_produit
+            description: "Libellé : marque produit."
+            data_type: string
+          - name: regroupement_marque_produit
+            description: "Champ source : regroupement marque produit."
+            data_type: string
+          - name: code_theme_creation
+            description: "Code : theme creation."
+            data_type: string
+          - name: libelle_theme_creation
+            description: "Libellé : theme creation."
+            data_type: string
+          - name: libelle_originalite
+            description: "Libellé : originalite."
+            data_type: string
+          - name: produit_valide
+            description: "Champ source : produit valide."
+            data_type: int64
+          - name: estService
+            description: "Champ source : est service."
+            data_type: int64
+          - name: univers_produit
+            description: "Champ source : univers produit."
+            data_type: string
+
+      - name: prospects
+        identifier: numberly_prospects
+        description: "Source `numberly_prospects` - couche bronze."
+        columns:
+          - name: email
+            description: "Champ source : email."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: string
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: nom
+            description: "Champ source : nom."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: prenom
+            description: "Champ source : prenom."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: pays
+            description: "Champ source : pays."
+            data_type: string
+          - name: Dernier_IdClient
+            description: "Champ source : dernier id client."
+            data_type: string
+          - name: dCreationCompte
+            description: "Date de création compte."
+            data_type: string
+          - name: dModificationCompte
+            description: "Date de modification compte."
+            data_type: string
+          - name: dEntreeBaseCRM
+            description: "Date d'entrée base crm."
+            data_type: string
+          - name: dDerniereReaction
+            description: "Date de la dernière reaction."
+            data_type: string
+          - name: langue_communication
+            description: "Champ source : langue communication."
+            data_type: string
+          - name: Type_Prospect
+            description: "Type : prospect."
+            data_type: string
+          - name: PremiereSourceCollecteAcquisition
+            description: "Champ source : premiere source collecte acquisition."
+            data_type: string
+          - name: dPremiereSourceCollecteAcquisition
+            description: "Date de la première source collecte acquisition."
+            data_type: string
+          - name: consentement_email
+            description: "Consentement : email."
+            data_type: string
+          - name: consentement_email_date
+            description: "Consentement : email date."
+            data_type: string
+          - name: hardbounce_Email
+            description: "Indicateur hardbounce email."
+            data_type: string
+          - name: plainte_Email
+            description: "Indicateur plainte email."
+            data_type: string
+          - name: blacklist_email
+            description: "Indicateur blacklist email."
+            data_type: string
+          - name: spamtrap_email
+            description: "Indicateur spamtrap email."
+            data_type: string
+
+      - name: reactions
+        identifier: numberly_reactions
+        description: "Source `numberly_reactions` - couche bronze."
+        # Alimente fct_marketing_engagement. Pas de PK simple (combinaison
+        # id_envoi + canal_envoi + type_reaction + date_reaction). Monitoring
+        # volume Elementary sur `date_reaction` (cette source n'expose pas
+        # `_ingested_at` aux colonnes du YAML).
+        data_tests:
+          - elementary.volume_anomalies:
+              timestamp_column: date_reaction
+              severity: warn
+        columns:
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: canal_envoi
+            description: "Champ source : canal envoi."
+            data_type: string
+          - name: contact
+            description: "Champ source : contact."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: id_campagne
+            description: "Identifiant : campagne."
+            data_type: int64
+          - name: id_client
+            description: "Identifiant : client."
+            data_type: int64
+          - name: id_envoi
+            description: "Identifiant : envoi."
+            data_type: int64
+          - name: type_reaction
+            description: "Type : reaction."
+            data_type: string
+          - name: date_reaction
+            description: "Date : reaction."
+            data_type: timestamp
+          - name: pays_appartenance
+            description: "Champ source : pays appartenance."
+            data_type: string
+          - name: langue_communication
+            description: "Champ source : langue communication."
+            data_type: string
+
+      - name: reponses_desabonnement
+        identifier: numberly_reponses_desabonnement
+        description: "Source `numberly_reponses_desabonnement` - couche bronze."
+        columns:
+          - name: id_client
+            description: "Identifiant : client."
+            data_type: string
+          - name: email
+            description: "Champ source : email."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: date
+            description: "Champ source : date."
+            data_type: timestamp
+          - name: langue
+            description: "Champ source : langue."
+            data_type: string
+          - name: Q1
+            description: "Champ source : q1."
+            data_type: int64
+          - name: Q2
+            description: "Champ source : q2."
+            data_type: int64
+          - name: Q3
+            description: "Champ source : q3."
+            data_type: int64
+          - name: Q4
+            description: "Champ source : q4."
+            data_type: int64
+          - name: Q5
+            description: "Champ source : q5."
+            data_type: int64
+          - name: Commentaire
+            description: "Champ source : commentaire."
+            data_type: string
+
+      - name: segmentations
+        identifier: numberly_segmentations
+        description: "Source `numberly_segmentations` - couche bronze."
+        columns:
+          - name: id_client
+            description: "Identifiant : client."
+            data_type: int64
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: nom_segmentation
+            description: "Nom : segmentation."
+            data_type: string
+          - name: statut
+            description: "Champ source : statut."
+            data_type: string
+          - name: sous_statut
+            description: "Champ source : sous statut."
+            data_type: string
+          - name: dDebut
+            description: "Date de début (non précisé)."
+            data_type: date
+          - name: dFin
+            description: "Date de fin (non précisé)."
+            data_type: date
+
+      - name: tickets_entetes
+        identifier: numberly_tickets_entetes
+        description: "Source `numberly_tickets_entetes` - couche bronze."
+        columns:
+          - name: NumCommande
+            description: "Champ source : num commande."
+            data_type: int64
+          - name: id_client
+            description: "Identifiant : client."
+            data_type: int64
+          - name: id_marque
+            description: "Identifiant : marque."
+            data_type: int64
+          - name: marque
+            description: "Champ source : marque."
+            data_type: string
+          - name: dCommande
+            description: "Date de commande."
+            data_type: timestamp
+          - name: dFacturation
+            description: "Date de facturation."
+            data_type: timestamp
+          - name: dCommandeEshop
+            description: "Date de commande – eshop."
+            data_type: timestamp
+          - name: id_magasin
+            description: "Identifiant : magasin."
+            data_type: int64
+          - name: Libelle_devise
+            description: "Libellé : devise."
+            data_type: string
+          - name: Montant_Commande
+            description: "Montant : commande."
+            data_type: float64
+          - name: Montant_Commande_AvecCadeaux
+            description: "Montant : commande avec cadeaux."
+            data_type: float64
+          - name: Commande_valide
+            description: "Champ source : commande valide."
+            data_type: int64
+          - name: ID_Caisse
+            description: "Identifiant : caisse."
+            data_type: int64
+          - name: Quantite
+            description: "Champ source : quantite."
+            data_type: int64
+          - name: Quantite_AvecCadeaux
+            description: "Quantité : avec cadeaux."
+            data_type: int64
+          - name: Quantite_Achetee
+            description: "Quantité : achetee."
+            data_type: int64
+          - name: Quantite_Retour
+            description: "Quantité : retour."
+            data_type: int64
+          - name: Montant_Remise
+            description: "Montant : remise."
+            data_type: float64
+          - name: Montant_Avoir
+            description: "Montant : avoir."
+            data_type: float64
+          - name: Montant_Avoir_Burn
+            description: "Montant : avoir burn."
+            data_type: float64
+          - name: Code_campagne_commerciale_1
+            description: "Code : campagne commerciale 1."
+            data_type: int64
+          - name: Code_campagne_commerciale_2
+            description: "Code : campagne commerciale 2."
+            data_type: int64
+          - name: Contient_Produits_Soldes
+            description: "Champ source : contient produits soldes."
+            data_type: int64
+          - name: Contient_Produits_Promo_HorsSoldes
+            description: "Champ source : contient produits promo hors soldes."
+            data_type: int64
+          - name: Id_Compte_Fidelite
+            description: "Identifiant : compte fidelite."
+            data_type: int64
+          - name: Nb_Points_Fid_Earn
+            description: "Nombre : points fid earn."
+            data_type: int64
+          - name: Nb_Points_Fid_Burn
+            description: "Nombre : points fid burn."
+            data_type: int64
+          - name: ISOWeekOfYear
+            description: "Champ source : isoweek of year."
+            data_type: string
+          - name: Quantite_Homme
+            description: "Quantité : homme."
+            data_type: int64
+          - name: Quantite_Femme
+            description: "Quantité : femme."
+            data_type: int64
+          - name: Quantite_Enfant
+            description: "Quantité : enfant."
+            data_type: int64
+          - name: Montant_Commande_Homme
+            description: "Montant : commande homme."
+            data_type: float64
+          - name: Montant_Commande_Femme
+            description: "Montant : commande femme."
+            data_type: float64
+          - name: Montant_Commande_Enfant
+            description: "Montant : commande enfant."
+            data_type: float64
+          - name: Ticket_avec_article_femme
+            description: "Indicateur (0/1) ticket contenant article article femme."
+            data_type: int64
+          - name: Ticket_avec_article_homme
+            description: "Indicateur (0/1) ticket contenant article article homme."
+            data_type: int64
+          - name: Ticket_avec_article_enfant
+            description: "Indicateur (0/1) ticket contenant article article enfant."
+            data_type: int64
+          - name: Ticket_avec_article_WOMEN_IKKS
+            description: "Indicateur (0/1) ticket contenant article article women ikks."
+            data_type: int64
+          - name: Ticket_avec_article_WOMEN_ICODE
+            description: "Indicateur (0/1) ticket contenant article article women icode."
+            data_type: int64
+          - name: Ticket_avec_article_WOMEN_ONE_STEP
+            description: "Indicateur (0/1) ticket contenant article article women one step."
+            data_type: int64
+          - name: Ticket_avec_article_baby_fille
+            description: "Indicateur (0/1) ticket contenant article article baby fille."
+            data_type: int64
+          - name: Ticket_avec_article_baby_garcon
+            description: "Indicateur (0/1) ticket contenant article article baby garcon."
+            data_type: int64
+          - name: Ticket_avec_article_kid_fille
+            description: "Indicateur (0/1) ticket contenant article article kid fille."
+            data_type: int64
+          - name: Ticket_avec_article_kid_garcon
+            description: "Indicateur (0/1) ticket contenant article article kid garcon."
+            data_type: int64
+          - name: Ticket_avec_article_junior_fille
+            description: "Indicateur (0/1) ticket contenant article article junior fille."
+            data_type: int64
+          - name: Ticket_avec_article_junior_garcon
+            description: "Indicateur (0/1) ticket contenant article article junior garcon."
+            data_type: int64
+          - name: ordre_achat_entite
+            description: "Rang d'achat : entite."
+            data_type: int64
+          - name: ordre_achat_canal
+            description: "Rang d'achat : canal."
+            data_type: int64
+          - name: ordre_achat_groupe
+            description: "Rang d'achat : groupe."
+            data_type: int64
+          - name: ordre_achat_eshop_IKKS
+            description: "Rang d'achat : eshop ikks."
+            data_type: int64
+          - name: ordre_achat_eshop_ICode
+            description: "Rang d'achat : eshop icode."
+            data_type: int64
+          - name: dernier_ticket_entite
+            description: "Champ source : dernier ticket entite."
+            data_type: bool
+          - name: eTicket
+            description: "Champ source : e ticket."
+            data_type: int64
+          - name: id_client_master
+            description: "Identifiant : client master."
+            data_type: int64
+          - name: code_client_groupe
+            description: "Code : client groupe."
+            data_type: int64
+          - name: Montant_Commande_IKKS
+            description: "Montant : commande ikks."
+            data_type: float64
+          - name: Montant_Commande_OneStep
+            description: "Montant : commande one step."
+            data_type: float64
+          - name: Montant_Commande_ICode
+            description: "Montant : commande icode."
+            data_type: float64
+
+      - name: tickets_lignes
+        identifier: numberly_tickets_lignes
+        description: "Source `numberly_tickets_lignes` - couche bronze."
+        columns:
+          - name: NumCommande
+            description: "Champ source : num commande."
+            data_type: int64
+          - name: NumCommande_Ligne
+            description: "Champ source : num commande ligne."
+            data_type: int64
+          - name: Id_Produit
+            description: "Identifiant : produit."
+            data_type: int64
+          - name: Montant_Ligne_Commande
+            description: "Montant : ligne commande."
+            data_type: float64
+          - name: Montant_Ligne_Commande_AvecCadeaux
+            description: "Montant : ligne commande avec cadeaux."
+            data_type: float64
+          - name: Ligne_Commande_Valide
+            description: "Ligne : commande valide."
+            data_type: int64
+          - name: Ligne_Quantite
+            description: "Ligne : quantite."
+            data_type: int64
+          - name: Ligne_Quantite_AvecCadeaux
+            description: "Ligne : quantite avec cadeaux."
+            data_type: int64
+          - name: Ligne_Quantite_Achetee
+            description: "Ligne : quantite achetee."
+            data_type: int64
+          - name: Ligne_Quantite_Retour
+            description: "Ligne : quantite retour."
+            data_type: int64
+          - name: Montant_Ligne_Remise
+            description: "Montant : ligne remise."
+            data_type: float64
+          - name: Ligne_Code_campagne_commerciale_1
+            description: "Ligne : code campagne commerciale 1."
+            data_type: int64
+          - name: Ligne_Code_campagne_commerciale_2
+            description: "Ligne : code campagne commerciale 2."
+            data_type: int64
+          - name: Libelle_Remise
+            description: "Libellé : remise."
+            data_type: string
+          - name: produit_valide
+            description: "Champ source : produit valide."
+            data_type: int64
+          - name: code_article_coloris
+            description: "Code : article coloris."
+            data_type: string

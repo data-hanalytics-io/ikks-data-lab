@@ -1,0 +1,386 @@
+version: 2
+
+models:
+
+  # ====================================================================
+  # ML LAYER - couche gold / domaine ml
+  #
+  # Sépare proprement :
+  #   - `ml_features_*`  : tables de features (train + predict splits)
+  #                        matérialisées en table, taggées `ml:features`,
+  #                        consommées par les modèles BQML.
+  #   - `ml_model_*`     : wrapping de CREATE OR REPLACE MODEL via
+  #                        pre_hook, matérialisé en VIEW exposant les
+  #                        métriques d'évaluation BQML. Taggés
+  #                        `ml:training` -> EXCLU du `dbt build` par
+  #                        défaut (cf. selectors.yml > prod_daily).
+  #                        Déclencher manuellement :
+  #                          dbt run --select ml_model_<name>
+  #
+  # Architecture matchée 1-pour-1 :
+  #   ml_features_sales_forecast   -> ml_model_sales_arima     (ARIMA_PLUS)
+  #   ml_features_churn            -> ml_model_churn_classifier (BOOSTED_TREE_CLASSIFIER)
+  #   ml_features_next_purchase    -> ml_model_next_purchase_regressor (BOOSTED_TREE_REGRESSOR)
+  #   ml_features_stock_turnover   -> ml_model_stock_turnover_regressor (BOOSTED_TREE_REGRESSOR)
+  # ====================================================================
+
+  # --------------------------------------------------------------------
+  # FEATURE TABLES
+  # --------------------------------------------------------------------
+  - name: ml_features_sales_forecast
+    description: |
+      **Feature table - série temporelle pour ARIMA_PLUS sales forecast**.
+
+      Grain : 1 ligne par (`series_id`, `ds`). Densifié (zéros pour les
+      jours sans vente) sur la fenêtre `[analysis_start_date, today]`.
+
+      `series_id` = `store_key` par défaut. Pour des séries plus fines
+      (store x family ou store x product), bumper la granularité dans
+      le modèle et re-train le BQML.
+    config:
+      tags: ["gold", "mart", "domain:ml", "ml:features", "ml:sales_forecast"]
+    meta:
+      medallion_layer: gold
+      owner: "data-science@ikks.com"
+      tier: "tier-2"
+      contains_pii: false
+      grain: "1 ligne = (series_id, ds)"
+    columns:
+      - name: series_id
+        description: "Identifiant série (= store_key)."
+        data_type: string
+      - name: ds
+        description: "Date journalière (TIMESTAMP requis par ARIMA_PLUS)."
+        data_type: timestamp
+      - name: y
+        description: "Variable cible : CA TTC EUR du jour pour cette série (0 si aucune vente)."
+        data_type: numeric
+      - name: series_banner
+        description: "Enseigne du store (feature catégorielle alternative)."
+        data_type: string
+      - name: series_country
+        description: "Pays du store."
+        data_type: string
+
+  - name: ml_features_stock_turnover
+    description: |
+      **Feature table - écoulement stock 30j**.
+
+      Grain : 1 ligne par (`product_key`, `split`).
+      Splits :
+        - `train`   : observation à T-60j, label = ventes T-60 -> T-30
+        - `predict` : observation à T-30j, label NULL (à scorer)
+
+      À enrichir avec un vrai snapshot stock dès que Dotsoft l'expose
+      (aujourd'hui, on prédit le rythme de vente, proxy de la rotation).
+    config:
+      tags: ["gold", "mart", "domain:ml", "ml:features", "ml:stock_turnover"]
+    meta:
+      medallion_layer: gold
+      owner: "data-science@ikks.com"
+      tier: "tier-2"
+      contains_pii: false
+      grain: "1 ligne = (product_key, split)"
+    columns:
+      - name: product_key
+        description: "FK -> dim_products. Sert aussi de clé de jointure pour scoring."
+        data_type: string
+      - name: split
+        description: "`train` ou `predict`."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["train", "predict"]
+      - name: observation_date
+        description: "Date d'observation (point d'ancrage temporel des features)."
+        data_type: date
+      - name: units_sold_30d_before_obs
+        description: "Unités vendues sur les 30j précédant l'observation."
+        data_type: int64
+      - name: units_sold_60d_before_obs
+        description: "Unités vendues sur les 60j précédant."
+        data_type: int64
+      - name: units_sold_180d_before_obs
+        description: "Unités vendues sur les 180j précédant (saisonnalité longue)."
+        data_type: int64
+      - name: units_returned_30d_before_obs
+        description: "Retours sur les 30j précédant."
+        data_type: int64
+      - name: return_rate_30d
+        description: "Taux de retour 30j."
+        data_type: float64
+      - name: velocity_trend_60v30
+        description: "Tendance vélocité : (60d - 30d) / 60d. Négatif si vélocité ralentit."
+        data_type: float64
+      - name: brand
+        description: "Marque (feature catégorielle)."
+        data_type: string
+      - name: family
+        description: "Famille."
+        data_type: string
+      - name: gender_target
+        description: "Genre cible."
+        data_type: string
+      - name: season
+        description: "Saison."
+        data_type: date
+      - name: activity
+        description: "Activité produit."
+        data_type: string
+      - name: obs_month
+        description: "Mois de l'observation (saisonnalité)."
+        data_type: int64
+      - name: obs_quarter
+        description: "Trimestre de l'observation."
+        data_type: int64
+      - name: label_units_sold_next_30d
+        description: "**LABEL** : ventes des 30j suivant l'observation. NULL pour le split predict."
+        data_type: int64
+      - name: features_built_at
+        description: "Audit."
+        data_type: timestamp
+
+  - name: ml_features_churn
+    description: |
+      **Feature table - prédiction churn binaire**.
+
+      Grain : 1 ligne par (`customer_key`, `split`).
+      Splits :
+        - `train`   : observation à T-2W, label = pas d'achat entre T-2W et T-W
+        - `predict` : observation à T, label NULL
+
+      W = `var('churn_window_days')`. Filtre `historical_orders > 0`
+      pour exclure les clients sans aucun achat avant l'observation.
+    config:
+      tags: ["gold", "mart", "domain:ml", "ml:features", "ml:churn"]
+    meta:
+      medallion_layer: gold
+      owner: "data-science@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+      grain: "1 ligne = (customer_key, split)"
+    columns:
+      - name: customer_key
+        description: "FK -> dim_customers."
+        data_type: string
+      - name: split
+        description: "`train` ou `predict`."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["train", "predict"]
+      - name: observation_date
+        description: "Date d'observation."
+        data_type: date
+      - name: historical_orders
+        description: "Tickets uniques avant observation."
+        data_type: int64
+      - name: historical_revenue_eur
+        description: "CA EUR avant observation."
+        data_type: numeric
+      - name: days_since_last_order_at_obs
+        description: "Recency au moment de l'observation."
+        data_type: int64
+      - name: customer_age_at_obs
+        description: "Âge client (jours) au moment de l'observation."
+        data_type: int64
+      - name: avg_basket_value_at_obs
+        description: "Panier moyen à T-obs."
+        data_type: float64
+      - name: order_frequency_per_year_at_obs
+        description: "Fréquence annualisée à T-obs."
+        data_type: float64
+      - name: country
+        description: "Pays (statique, dim_customers)."
+        data_type: string
+      - name: marketing_optin_status
+        description: "Opt-in marketing."
+        data_type: string
+      - name: civilite_court
+        description: "Civilité."
+        data_type: string
+      - name: age_years
+        description: "Âge."
+        data_type: int64
+      - name: has_children_flag
+        description: "Flag enfants déclarés."
+        data_type: int64
+      - name: language_code
+        description: "Langue."
+        data_type: string
+      - name: is_churned_in_window
+        description: "**LABEL** : TRUE si pas d'achat entre obs et obs+W. NULL pour le split predict."
+        data_type: bool
+      - name: features_built_at
+        description: "Audit."
+        data_type: timestamp
+
+  - name: ml_features_next_purchase
+    description: |
+      **Feature table - prédiction délai jusqu'au prochain achat**.
+
+      Grain : 1 ligne par (`customer_key`, `purchase_seq`).
+      Pour chaque achat à la position N d'un client, on calcule les
+      features observables à T(N) et le label `days_until_next_purchase`
+      = T(N+1) - T(N).
+
+      Le split `predict` expose la dernière ligne par client (achat N
+      = total_purchases) pour scorer la prédiction du prochain achat.
+    config:
+      tags: ["gold", "mart", "domain:ml", "ml:features", "ml:next_purchase"]
+    meta:
+      medallion_layer: gold
+      owner: "data-science@ikks.com"
+      tier: "tier-2"
+      contains_pii: false
+      grain: "1 ligne = (customer_key, purchase_seq)"
+    columns:
+      - name: customer_key
+        description: "FK -> dim_customers."
+        data_type: string
+      - name: source_ticket_id
+        description: "Ticket Dotsoft de l'achat (audit)."
+        data_type: string
+      - name: observation_date
+        description: "Date de l'achat N (= point d'ancrage)."
+        data_type: date
+      - name: split
+        description: "`train` ou `predict`."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["train", "predict"]
+      - name: purchase_seq
+        description: "Numéro de l'achat dans la séquence du client."
+        data_type: int64
+      - name: total_purchases
+        description: "Nombre total d'achats du client."
+        data_type: int64
+      - name: days_since_prev_purchase
+        description: "Délai depuis l'achat N-1 (= NULL pour N=1)."
+        data_type: int64
+      - name: cumulative_revenue_at_obs
+        description: "Cumul CA EUR jusqu'à l'achat N inclus."
+        data_type: numeric
+      - name: last_basket_value
+        description: "Montant du ticket N."
+        data_type: numeric
+      - name: country
+        description: "Pays (dim_customers)."
+        data_type: string
+      - name: marketing_optin_status
+        description: "Opt-in marketing."
+        data_type: string
+      - name: age_years
+        description: "Âge."
+        data_type: int64
+      - name: civilite_court
+        description: "Civilité."
+        data_type: string
+      - name: has_children_flag
+        description: "Enfants."
+        data_type: int64
+      - name: store_banner
+        description: "Enseigne du store de l'achat."
+        data_type: string
+      - name: store_channel
+        description: "Canal de vente du store de l'achat."
+        data_type: string
+      - name: store_region
+        description: "Région du store."
+        data_type: string
+      - name: obs_month
+        description: "Mois de l'observation."
+        data_type: int64
+      - name: obs_dow
+        description: "Jour de la semaine de l'observation."
+        data_type: int64
+      - name: label_days_until_next_purchase
+        description: "**LABEL** : jours entre achat N et N+1. NULL pour le split predict."
+        data_type: int64
+      - name: features_built_at
+        description: "Audit."
+        data_type: timestamp
+
+  # --------------------------------------------------------------------
+  # BQML TRAINING MODELS
+  # ⚠️  Taggés `ml:training` -> exclus de prod_daily (cf. selectors.yml).
+  # --------------------------------------------------------------------
+  - name: ml_model_sales_arima
+    description: |
+      **BQML ARIMA_PLUS sales forecast**.
+
+      Crée/remplace le modèle `bqml_sales_forecast_arima` via pre_hook
+      (CREATE OR REPLACE MODEL). La vue retournée expose les métriques
+      d'évaluation (AIC, log-likelihood) par série.
+
+      Horizon : `var('ml_forecast_horizon_days')` (90 jours).
+      Saisonnalité : auto + holidays FR.
+
+      Pour générer un forecast :
+      `SELECT * FROM ML.FORECAST(MODEL ..., STRUCT(90 AS horizon))`
+    config:
+      tags: ["gold", "mart", "domain:ml", "ml:training", "ml:bqml", "ml:sales_forecast"]
+    meta:
+      medallion_layer: gold
+      owner: "data-science@ikks.com"
+      tier: "tier-2"
+      contains_pii: false
+      grain: "1 ligne par série (métriques BQML.EVALUATE)"
+
+  - name: ml_model_churn_classifier
+    description: |
+      **BQML BOOSTED_TREE_CLASSIFIER churn**.
+
+      Crée/remplace `bqml_churn_classifier` via pre_hook. Cible :
+      `is_churned_in_window` (binaire). `auto_class_weights = TRUE`
+      pour gérer le déséquilibre. La vue expose ROC AUC, precision, recall.
+
+      Alternative AUTOML_CLASSIFIER : remplacer `BOOSTED_TREE_CLASSIFIER`
+      + ajouter `budget_hours = 1.0`. Compter ~22$/h.
+
+      Pour scorer :
+      `SELECT * FROM ML.PREDICT(MODEL ..., (SELECT * FROM ml_features_churn WHERE split = 'predict'))`
+    config:
+      tags: ["gold", "mart", "domain:ml", "ml:training", "ml:bqml", "ml:churn"]
+    meta:
+      medallion_layer: gold
+      owner: "data-science@ikks.com"
+      tier: "tier-1"
+      contains_pii: false
+
+  - name: ml_model_next_purchase_regressor
+    description: |
+      **BQML BOOSTED_TREE_REGRESSOR next-purchase delay**.
+
+      Crée/remplace `bqml_next_purchase_regressor`. Cible :
+      `label_days_until_next_purchase`. Sert au timing marketing
+      (envoyer une promo juste avant la fenêtre de rachat prédite).
+
+      Pour scorer :
+      `SELECT * FROM ML.PREDICT(MODEL ..., (SELECT * FROM ml_features_next_purchase WHERE split = 'predict'))`
+    config:
+      tags: ["gold", "mart", "domain:ml", "ml:training", "ml:bqml", "ml:next_purchase"]
+    meta:
+      medallion_layer: gold
+      owner: "data-science@ikks.com"
+      tier: "tier-2"
+      contains_pii: false
+
+  - name: ml_model_stock_turnover_regressor
+    description: |
+      **BQML BOOSTED_TREE_REGRESSOR stock turnover**.
+
+      Crée/remplace `bqml_stock_turnover_regressor`. Cible :
+      `label_units_sold_next_30d`. Proxy de la rotation stock à partir
+      du rythme de vente futur, en attendant un vrai snapshot stock.
+
+      Pour scorer :
+      `SELECT * FROM ML.PREDICT(MODEL ..., (SELECT * FROM ml_features_stock_turnover WHERE split = 'predict'))`
+    config:
+      tags: ["gold", "mart", "domain:ml", "ml:training", "ml:bqml", "ml:stock_turnover"]
+    meta:
+      medallion_layer: gold
+      owner: "data-science@ikks.com"
+      tier: "tier-2"
+      contains_pii: false

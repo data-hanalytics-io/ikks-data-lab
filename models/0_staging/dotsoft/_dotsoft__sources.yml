@@ -1,0 +1,736 @@
+version: 2
+
+sources:
+  - name: dotsoft
+    description: |
+      Système caisse historique Dotsoft. Tables ingérées en `raw` par le loader
+      Dotsoft (dépose ZIP -> BigQuery). Toutes les colonnes métier sont en STRING
+      dans la couche bronze ; les casts numériques et temporels sont effectués au
+      staging.
+    database: "{{ var('gcp_project') }}"
+    schema: "{{ var('raw_dataset') }}"
+    loader: dotsoft_loader
+    loaded_at_field: _ingested_at
+    meta:
+      owner: "data-platform@ikks.com"
+      slack_channel: "#data-alerts-retail"
+      sla_hours: 24
+      medallion_layer: bronze
+    tags: ["bronze", "domain:retail", "source:dotsoft"]
+    freshness:
+      warn_after:  { count: 24, period: hour }
+      error_after: { count: 48, period: hour }
+
+    tables:
+      - name: articles
+        identifier: dotsoft_articles
+        description: "Source `dotsoft_articles` - couche bronze."
+        # Tests Elementary : la fraîcheur est apprise par anomaly detection.
+        # On ne met PAS de volume_anomalies sur un référentiel - les volumes
+        # peuvent légitimement varier (intégration de nouveaux articles).
+        data_tests:
+          - elementary.freshness_anomalies:
+              timestamp_column: _ingested_at
+              severity: warn
+        columns:
+          - name: CODE_RCT
+            description: "Code : rct."
+            data_type: string
+            # `code_rct` n'est pas garanti unique côté source (cf. dim_products
+            # qui dédoublonne sur `row_number() ... order by _ingested_at`).
+            # On garde donc juste un not_null en bronze.
+            data_tests:
+              - not_null
+          - name: LIBELLE_PRODUIT
+            description: "Libellé : produit."
+            data_type: string
+          - name: LIBELLE_TYPE_PRODUIT
+            description: "Libellé : type produit."
+            data_type: string
+          - name: CODE_SAISON
+            description: "Code : saison."
+            data_type: string
+          - name: LIBELLE_SAISON
+            description: "Libellé : saison."
+            data_type: string
+          - name: CODE_COLORIS
+            description: "Code : coloris."
+            data_type: string
+          - name: LIBELLE_COLORIS_COMMERCIAL
+            description: "Libellé : coloris commercial."
+            data_type: string
+          - name: CODE_TAILLE
+            description: "Code : taille."
+            data_type: string
+          - name: LIBELLE_ARTICLE
+            description: "Libellé : article."
+            data_type: string
+          - name: CODE_ARTICLE
+            description: "Code : article."
+            data_type: string
+          - name: LIBELLE_SECTEUR_ACTIVITE
+            description: "Libellé : secteur activite."
+            data_type: string
+          - name: CODE_SECTEUR_ACTIVITE
+            description: "Code : secteur activite."
+            data_type: string
+          - name: LIBELLE_MARQUE
+            description: "Libellé : marque."
+            data_type: string
+          - name: CODE_MARQUE
+            description: "Code : marque."
+            data_type: string
+          - name: LIBELLE_ACTIVITE
+            description: "Libellé : activite."
+            data_type: string
+          - name: CODE_ACTIVITE
+            description: "Code : activite."
+            data_type: string
+          - name: LIBELLE_GENRE
+            description: "Libellé : genre."
+            data_type: string
+          - name: CODE_GENRE
+            description: "Code : genre."
+            data_type: string
+          - name: LIBELLE_FAMILLE
+            description: "Libellé : famille."
+            data_type: string
+          - name: CODE_FAMILLE
+            description: "Code : famille."
+            data_type: string
+          - name: LIBELLE_FORME
+            description: "Libellé : forme."
+            data_type: string
+          - name: CODE_FORME
+            description: "Code : forme."
+            data_type: string
+          - name: LIBELLE_SOUS_FORME
+            description: "Libellé : sous forme."
+            data_type: string
+          - name: CODE_SOUS_FORME
+            description: "Code : sous forme."
+            data_type: string
+          - name: LIBELLE_THEME_CREATION
+            description: "Libellé : theme creation."
+            data_type: string
+          - name: CODE_THEME_CREATION
+            description: "Code : theme creation."
+            data_type: string
+          - name: LIBELLE_ORIGINALITE
+            description: "Libellé : originalite."
+            data_type: string
+          - name: CODE_ORIGINALITE
+            description: "Code : originalite."
+            data_type: string
+          - name: LIBELLE_GAMME_AGE_GROUPE
+            description: "Libellé : gamme age groupe."
+            data_type: string
+          - name: CODE_GAMME_AGE_GROUPE
+            description: "Code : gamme age groupe."
+            data_type: string
+          - name: CA_NON_ARTICLE
+            description: "Chiffre d'affaires : non article."
+            data_type: string
+          - name: _source_zip
+            description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+            data_type: string
+          - name: _ingested_at
+            description: "Horodatage d'ingestion brut par le loader (UTC)."
+            data_type: timestamp
+
+      - name: attribututil
+        identifier: dotsoft_attribututil
+        description: "Source `dotsoft_attribututil` - couche bronze."
+        columns:
+          - name: ID_DISTRIB
+            description: "Identifiant : distrib."
+            data_type: string
+            data_tests:
+              - not_null
+              - unique
+          - name: ID_CLIENT
+            description: "Identifiant : client."
+            data_type: string
+          - name: ID_TICKET
+            description: "Identifiant : ticket."
+            data_type: string
+          - name: FDATE
+            description: "Champ source : fdate."
+            data_type: string
+          - name: ATTRIBUT
+            description: "Champ source : attribut."
+            data_type: string
+          - name: _source_zip
+            description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+            data_type: string
+          - name: _ingested_at
+            description: "Horodatage d'ingestion brut par le loader (UTC)."
+            data_type: timestamp
+
+      - name: bon_achat
+        identifier: dotsoft_bon_achat
+        description: "Source `dotsoft_bon_achat` - couche bronze."
+        columns:
+          - name: ID_BA
+            description: "Identifiant : ba."
+            data_type: string
+            data_tests:
+              - not_null
+              - unique
+          - name: CODE_MAGASIN
+            description: "Code : magasin."
+            data_type: string
+          - name: FDATE_DEBUT
+            description: "Date (format brut Dotsoft 'YYYY-MM-DD') : debut."
+            data_type: string
+          - name: FDATE_FIN
+            description: "Date (format brut Dotsoft 'YYYY-MM-DD') : fin."
+            data_type: string
+          - name: CODE_CONSOMMATEUR
+            description: "Code : consommateur."
+            data_type: string
+          - name: CODE
+            description: "Champ source : code."
+            data_type: string
+          - name: ANNULE
+            description: "Champ source : annule."
+            data_type: string
+          - name: MONTANT_INITIAL
+            description: "Montant : initial."
+            data_type: string
+          - name: LIBELLE_TYPE_BON_ACHAT
+            description: "Libellé : type bon achat."
+            data_type: string
+          - name: LIBELLE_TYPE_ANNULATION
+            description: "Libellé : type annulation."
+            data_type: string
+          - name: ID_TICKET
+            description: "Identifiant : ticket."
+            data_type: string
+          - name: CONSOMME
+            description: "Champ source : consomme."
+            data_type: string
+          - name: CODE_RCT
+            description: "Code : rct."
+            data_type: string
+          - name: FDATE_UTILISATION
+            description: "Date (format brut Dotsoft 'YYYY-MM-DD') : utilisation."
+            data_type: string
+          - name: _source_zip
+            description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+            data_type: string
+          - name: _ingested_at
+            description: "Horodatage d'ingestion brut par le loader (UTC)."
+            data_type: timestamp
+
+      - name: campagnes_commerciale
+        identifier: dotsoft_campagnes_commerciale
+        description: "Source `dotsoft_campagnes_commerciale` - couche bronze."
+        columns:
+          - name: CODE_CAMPAGNE_COMMERCIALE
+            description: "Code : campagne commerciale."
+            data_type: string
+            data_tests:
+              - not_null
+              - unique
+          - name: LIBELLE_CAMPAGNE_COMMERCIALE
+            description: "Libellé : campagne commerciale."
+            data_type: string
+          - name: DATE_DEBUT
+            description: "Date : debut."
+            data_type: string
+          - name: DATE_FIN
+            description: "Date : fin."
+            data_type: string
+          - name: NB_BOUTIQUES_PARTICIPANTES
+            description: "Nombre : boutiques participantes."
+            data_type: string
+          - name: CODE_EAN
+            description: "Code : ean."
+            data_type: string
+          - name: CODE_PROMO_WES
+            description: "Code : promo wes."
+            data_type: string
+          - name: _source_zip
+            description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+            data_type: string
+          - name: _ingested_at
+            description: "Horodatage d'ingestion brut par le loader (UTC)."
+            data_type: timestamp
+
+      - name: consommateurs
+        identifier: dotsoft_consommateurs
+        description: "Source `dotsoft_consommateurs` - couche bronze."
+        # Référentiel client : freshness_anomalies sans volume car les volumes
+        # peuvent fluctuer (créations vs purges).
+        data_tests:
+          - elementary.freshness_anomalies:
+              timestamp_column: _ingested_at
+              severity: warn
+        columns:
+          - name: id_client
+            description: "Identifiant : client."
+            data_type: string
+            data_tests:
+              - not_null
+              - unique
+          - name: id_magasin_origine
+            description: "Identifiant : magasin origine."
+            data_type: string
+          - name: id_magasin_appartenance
+            description: "Identifiant : magasin appartenance."
+            data_type: string
+          - name: dCreationCompte
+            description: "Date de création compte."
+            data_type: string
+          - name: segment
+            description: "Champ source : segment."
+            data_type: string
+          - name: civilite_court
+            description: "Champ source : civilite court."
+            data_type: string
+          - name: civilite_long
+            description: "Champ source : civilite long."
+            data_type: string
+          - name: nom
+            description: "Champ source : nom."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: prenom
+            description: "Champ source : prenom."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: adresse1
+            description: "Champ source : adresse1."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: cp
+            description: "Champ source : cp."
+            data_type: string
+          - name: ville
+            description: "Champ source : ville."
+            data_type: string
+          - name: departement
+            description: "Champ source : departement."
+            data_type: string
+          - name: pays
+            description: "Champ source : pays."
+            data_type: string
+          - name: dNaissance
+            description: "Date de naissance."
+            data_type: string
+          - name: aEnfant
+            description: "Champ source : a enfant."
+            data_type: string
+          - name: TelFixe
+            description: "Champ source : tel fixe."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: TelMobile
+            description: "Champ source : tel mobile."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: sms_valide
+            description: "Champ source : sms valide."
+            data_type: string
+          - name: consentement_sms
+            description: "Consentement : sms."
+            data_type: string
+          - name: consentement_sms_date
+            description: "Consentement : sms date."
+            data_type: string
+          - name: email
+            description: "Champ source : email."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: email_invalide
+            description: "Champ source : email invalide."
+            data_type: string
+          - name: consentement_email
+            description: "Consentement : email."
+            data_type: string
+          - name: consentement_email_date
+            description: "Consentement : email date."
+            data_type: string
+          - name: consentement_email_partenaire
+            description: "Consentement : email partenaire."
+            data_type: string
+          - name: consentement_email_partenaire_dt
+            description: "Consentement : email partenaire dt."
+            data_type: string
+          - name: adresse_valide
+            description: "Champ source : adresse valide."
+            data_type: string
+          - name: consentement_postal
+            description: "Consentement : postal."
+            data_type: string
+          - name: consentement_postal_date
+            description: "Consentement : postal date."
+            data_type: string
+          - name: date_collecte_email
+            description: "Date : collecte email."
+            data_type: string
+          - name: date_collecte_sms
+            description: "Date : collecte sms."
+            data_type: string
+          - name: date_collecte_postal
+            description: "Date : collecte postal."
+            data_type: string
+          - name: langue_communication
+            description: "Champ source : langue communication."
+            data_type: string
+          - name: dModificationCompte
+            description: "Date de modification compte."
+            data_type: string
+          - name: consentement_postal_aff
+            description: "Consentement : postal aff."
+            data_type: string
+          - name: consentement_postal_aff_date
+            description: "Consentement : postal aff date."
+            data_type: string
+          - name: consentement_postal_partenaire
+            description: "Consentement : postal partenaire."
+            data_type: string
+          - name: consentement_postal_partenaire_dt
+            description: "Consentement : postal partenaire dt."
+            data_type: string
+          - name: consentement_email_aff
+            description: "Consentement : email aff."
+            data_type: string
+          - name: consentement_email_aff_date
+            description: "Consentement : email aff date."
+            data_type: string
+          - name: consentement_sms_partenaire
+            description: "Consentement : sms partenaire."
+            data_type: string
+          - name: consentement_sms_partenaire_dt
+            description: "Consentement : sms partenaire dt."
+            data_type: string
+          - name: consentement_sms_aff
+            description: "Consentement : sms aff."
+            data_type: string
+          - name: consentement_sms_aff_date
+            description: "Consentement : sms aff date."
+            data_type: string
+          - name: code_client_eshop
+            description: "Code : client eshop."
+            data_type: string
+          - name: code_compte_fidelite
+            description: "Code : compte fidelite."
+            data_type: string
+          - name: code_client_pos
+            description: "Code : client pos."
+            data_type: string
+          - name: top_eshop
+            description: "Champ source : top eshop."
+            data_type: string
+          - name: _source_zip
+            description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+            data_type: string
+          - name: _ingested_at
+            description: "Horodatage d'ingestion brut par le loader (UTC)."
+            data_type: timestamp
+
+      - name: lignes_ticket
+        identifier: dotsoft_lignes_ticket
+        description: "Source `dotsoft_lignes_ticket` - couche bronze."
+        # Tier-1 (alimente fct_sales_lines). Volume + fraîcheur surveillés.
+        data_tests:
+          - elementary.freshness_anomalies:
+              timestamp_column: _ingested_at
+              exclude_detection_period_from_training: true
+              severity: warn
+          - elementary.volume_anomalies:
+              timestamp_column: _ingested_at
+              exclude_detection_period_from_training: true
+              severity: warn
+          - elementary.data_freshness_sla:
+              timestamp_column: _ingested_at
+              sla_time: "06:00"
+              timezone: "Europe/Paris"
+              config:
+                severity: error
+                tags: ["sla", "elementary"]
+        columns:
+          - name: ID_LIGNE
+            description: "Identifiant : ligne."
+            data_type: string
+            data_tests:
+              - not_null
+              - unique
+          - name: ID_TICKET
+            description: "Identifiant : ticket."
+            data_type: string
+            # FK vers tickets - tolérance warn pour ne pas bloquer un build
+            # le temps qu'un éventuel décalage ticket/ligne se résorbe.
+            data_tests:
+              - not_null:
+                  severity: warn
+          - name: CODE_RCT
+            description: "Code : rct."
+            data_type: string
+          - name: QUANTITE_NETTE
+            description: "Quantité : nette."
+            data_type: string
+          - name: QUANTITE_VENDUE
+            description: "Quantité : vendue."
+            data_type: string
+          - name: QUANTITE_RETOURNEE
+            description: "Quantité : retournee."
+            data_type: string
+          - name: MONTANT_NET_TTC_EURO
+            description: "Montant : net ttc euro."
+            data_type: string
+          - name: MONTANT_NET_TTC_DEVISE
+            description: "Montant : net ttc devise."
+            data_type: string
+          - name: MONTANT_REMISE_TTC_EURO
+            description: "Montant : remise ttc euro."
+            data_type: string
+          - name: MONTANT_REMISE_TTC_DEVISE
+            description: "Montant : remise ttc devise."
+            data_type: string
+          - name: MONTANT_NET_HT_EURO
+            description: "Montant : net ht euro."
+            data_type: string
+          - name: MONTANT_NET_HT_DEVISE
+            description: "Montant : net ht devise."
+            data_type: string
+          - name: MONTANT_REMISE_HT_EURO
+            description: "Montant : remise ht euro."
+            data_type: string
+          - name: MONTANT_REMISE_HT_DEVISE
+            description: "Montant : remise ht devise."
+            data_type: string
+          - name: LIBELLE_REMISE
+            description: "Libellé : remise."
+            data_type: string
+          - name: TAUX_TVA
+            description: "Champ source : taux tva."
+            data_type: string
+          - name: CODE_PROMOTION_MANUELLE
+            description: "Code : promotion manuelle."
+            data_type: string
+          - name: CODE_CAMPGANE_PRINCIPAL
+            description: "Code : campgane principal."
+            data_type: string
+          - name: CODE_CAMPGANE_SECONDAIRE
+            description: "Code : campgane secondaire."
+            data_type: string
+          - name: MARGE_CLIENT
+            description: "Champ source : marge client."
+            data_type: string
+          - name: _source_zip
+            description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+            data_type: string
+          - name: _ingested_at
+            description: "Horodatage d'ingestion brut par le loader (UTC)."
+            data_type: timestamp
+
+      - name: magasin
+        identifier: dotsoft_magasin
+        description: "Source `dotsoft_magasin` - couche bronze."
+        columns:
+          - name: CODE_MAGASIN
+            description: "Code : magasin."
+            data_type: string
+            # `code_magasin` est dédoublonné en staging (cf. dim_stores qui
+            # garde la dernière version ingérée). On vérifie juste not_null.
+            data_tests:
+              - not_null
+          - name: NOM_BOUTIQUE
+            description: "Nom : boutique."
+            data_type: string
+          - name: STATUT_BOUTIQUE
+            description: "Statut : boutique."
+            data_type: string
+          - name: GROUPE
+            description: "Champ source : groupe."
+            data_type: string
+          - name: ENTITE_DISTRIBUTION
+            description: "Champ source : entite distribution."
+            data_type: string
+          - name: ENSEIGNE
+            description: "Champ source : enseigne."
+            data_type: string
+          - name: PAYS
+            description: "Champ source : pays."
+            data_type: string
+          - name: REGION
+            description: "Champ source : region."
+            data_type: string
+          - name: GRANDE_REGION
+            description: "Champ source : grande region."
+            data_type: string
+          - name: CANAL_DE_VENTE
+            description: "Champ source : canal de vente."
+            data_type: string
+          - name: CODE_POSTAL
+            description: "Code : postal."
+            data_type: string
+          - name: ADRESSE
+            description: "Champ source : adresse."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: VILLE
+            description: "Champ source : ville."
+            data_type: string
+          - name: OUVERTURE_DOMINICAL
+            description: "Champ source : ouverture dominical."
+            data_type: string
+          - name: HORAIRE_OUVERTURE
+            description: "Champ source : horaire ouverture."
+            data_type: string
+          - name: ADRESSE_EMAIL_MAGASIN
+            description: "Champ source : adresse email magasin."
+            data_type: string
+          - name: TELEPHONE
+            description: "Champ source : telephone."
+            data_type: string
+            meta: { contains_pii: true, raw_plaintext: true }
+          - name: DATE_OUVERTURE
+            description: "Date : ouverture."
+            data_type: string
+          - name: DATE_FERMETURE
+            description: "Date : fermeture."
+            data_type: string
+          - name: CODE_LANGUE
+            description: "Code : langue."
+            data_type: string
+          - name: _source_zip
+            description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+            data_type: string
+          - name: _ingested_at
+            description: "Horodatage d'ingestion brut par le loader (UTC)."
+            data_type: timestamp
+
+      - name: tickets
+        identifier: dotsoft_tickets
+        description: "Source `dotsoft_tickets` - couche bronze."
+        # Source tier-1 (alimente fct_sales). Surveillance Elementary la plus
+        # serrée du projet : on veut détecter un trou ingestion < 24h.
+        data_tests:
+          - elementary.freshness_anomalies:
+              timestamp_column: _ingested_at
+              exclude_detection_period_from_training: true
+              severity: error
+          - elementary.volume_anomalies:
+              timestamp_column: _ingested_at
+              exclude_detection_period_from_training: true
+              severity: warn
+          # 0.23+ : seuil absolu en plus de l'anomaly test statistique.
+          # Sans cela, on doit attendre 30j d'apprentissage avant d'avoir
+          # une alerte. Avec ça, on est protégé dès J0.
+          - elementary.data_freshness_sla:
+              timestamp_column: _ingested_at
+              sla_time: "06:00"
+              timezone: "Europe/Paris"
+              config:
+                severity: error
+                tags: ["sla", "elementary"]
+        columns:
+          - name: ID_TICKET
+            description: "Identifiant : ticket."
+            data_type: string
+            data_tests:
+              - not_null
+              - unique
+          - name: CODE_CONSOMMATEUR
+            description: "Code : consommateur."
+            data_type: string
+          - name: CODE_COMPTE_FIDELITE
+            description: "Code : compte fidelite."
+            data_type: string
+          - name: DATE_TICKET
+            description: "Date : ticket."
+            data_type: string
+          - name: CODE_MAGASIN
+            description: "Code : magasin."
+            data_type: string
+          - name: QUANTITE_NETTE_TICKET
+            description: "Quantité : nette ticket."
+            data_type: string
+          - name: QUANTITE_VENDUE_TICKET
+            description: "Quantité : vendue ticket."
+            data_type: string
+          - name: QUANTITE_RETOUR_TICKET
+            description: "Quantité : retour ticket."
+            data_type: string
+          - name: MONTANT_NET_TTC_EURO
+            description: "Montant : net ttc euro."
+            data_type: string
+          - name: MONTANT_NET_TTC_DEVISE
+            description: "Montant : net ttc devise."
+            data_type: string
+          - name: MONTANT_REMISE_TTC_EURO
+            description: "Montant : remise ttc euro."
+            data_type: string
+          - name: MONTANT_REMISE_TTC_DEVISE
+            description: "Montant : remise ttc devise."
+            data_type: string
+          - name: MONTANT_NET_HT_EURO
+            description: "Montant : net ht euro."
+            data_type: string
+          - name: MONTANT_NET_HT_DEVISE
+            description: "Montant : net ht devise."
+            data_type: string
+          - name: MONTANT_REMISE_HT_EURO
+            description: "Montant : remise ht euro."
+            data_type: string
+          - name: MONTANT_REMISE_HT_DEVISE
+            description: "Montant : remise ht devise."
+            data_type: string
+          - name: DEVISE
+            description: "Champ source : devise."
+            data_type: string
+          - name: CODE_CAMPAGNE_COMMERCIALE_1
+            description: "Code : campagne commerciale 1."
+            data_type: string
+          - name: CODE_CAMPAGNE_COMMERCIALE_2
+            description: "Code : campagne commerciale 2."
+            data_type: string
+          - name: SOLDES
+            description: "Champ source : soldes."
+            data_type: string
+          - name: PROMOTION_HORS_SOLDE
+            description: "Champ source : promotion hors solde."
+            data_type: string
+          - name: MONTANT_BON_ACHAT_EMIS_EURO
+            description: "Montant : bon achat emis euro."
+            data_type: string
+          - name: MONTANT_BON_ACHAT_EMIS_DEVISE
+            description: "Montant : bon achat emis devise."
+            data_type: string
+          - name: MONTANT_BON_ACHAT_UTIL_EURO
+            description: "Montant : bon achat util euro."
+            data_type: string
+          - name: MONTANT_BON_ACHAT_UTIL_DEVISE
+            description: "Montant : bon achat util devise."
+            data_type: string
+          - name: NOMBRE_DE_POINTS_UTILISES
+            description: "Nombre : de points utilises."
+            data_type: string
+          - name: NOMBRE_DE_POINTS_ACQUIS
+            description: "Nombre : de points acquis."
+            data_type: string
+          - name: NOM_EMPLOYE
+            description: "Nom : employe."
+            data_type: string
+          - name: ID_CAISSE
+            description: "Identifiant : caisse."
+            data_type: string
+          - name: HEURE_TICKET
+            description: "Champ source : heure ticket."
+            data_type: string
+          - name: DATE_COMMANDE_REELLE_ESHOP
+            description: "Date : commande reelle eshop."
+            data_type: string
+          - name: CODE_BARRE_TICKET
+            description: "Code : barre ticket."
+            data_type: string
+          - name: _source_zip
+            description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+            data_type: string
+          - name: _ingested_at
+            description: "Horodatage d'ingestion brut par le loader (UTC)."
+            data_type: timestamp

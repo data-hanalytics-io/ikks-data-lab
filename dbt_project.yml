@@ -1,0 +1,229 @@
+name: 'ikks_data_lab'
+version: '0.1.0'
+config-version: 2
+
+# Profile must match an entry in ~/.dbt/profiles.yml (see profiles.example.yml)
+profile: 'ikks_data_lab'
+
+# Path config
+model-paths:    ["models"]
+analysis-paths: ["analyses"]
+test-paths:     ["tests"]
+seed-paths:     ["seeds"]
+macro-paths:    ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
+  - "logs"
+
+# ---------------------------------------------------------------------------
+# Required dbt + adapter version
+# ---------------------------------------------------------------------------
+require-dbt-version: [">=1.9.0", "<1.10.0"]
+
+# ---------------------------------------------------------------------------
+# Project-wide variables
+# ---------------------------------------------------------------------------
+vars:
+  # Project & locality
+  gcp_project: "ikks-data-lab"
+  raw_dataset: "raw"
+  raw_crm_dataset: "raw_crm"
+
+  # Time window used by incremental models when no override is given
+  incremental_lookback_days: 3
+
+  # Reference date used by macros / dim_dates etc.
+  start_date: "2020-01-01"
+
+  # ---------- Variables de segmentation / analyse (gold) ----------
+  # Date de référence pour l'ABC et les analyses YTD.
+  # Pareto produit / client se calcule depuis cette date.
+  analysis_start_date: "2025-01-01"
+
+  # Définition du churn : un client est marqué `churned` si son dernier
+  # achat date de plus de X jours par rapport à `current_date()`.
+  # Standard retail mid-cap : 180 jours (saison + 1 mois de tampon).
+  churn_window_days: 180
+
+  # Seuils VIP (percentile sur le CA cumulé depuis `analysis_start_date`).
+  # Cohérent avec une distribution Pareto : top 5% = VIP_PLATINUM.
+  vip_platinum_percentile: 0.05   # top 5%
+  vip_gold_percentile:     0.15   # top 5-15%
+  vip_silver_percentile:   0.30   # top 15-30%
+
+  # Horizon de forecast BQML (jours).
+  ml_forecast_horizon_days: 90
+
+  # dbt_project_evaluator: ignored test cases for the architecture audit
+  # (override per-rule if a team decision is made)
+  dbt_project_evaluator:
+    documentation_coverage_target: 100
+    test_coverage_target: 100
+
+  # Elementary: collect metadata across all environments
+  elementary:
+    collect_metrics: true
+
+# ---------------------------------------------------------------------------
+# Quoting
+# - database: true REQUIS sur BigQuery quand le projet GCP contient un tiret
+#   (ex: `ikks-data-lab`). Sans backticks, BigQuery parse le tiret comme
+#   une soustraction et tout `create schema ikks-data-lab.foo` plante avec
+#   "Syntax error: Expected end of input but got '-'".
+# - schema/identifier laissés à false : datasets et tables sont en
+#   snake_case, pas besoin de quoting.
+# ---------------------------------------------------------------------------
+quoting:
+  database: true
+  schema: false
+  identifier: false
+
+# ---------------------------------------------------------------------------
+# Models config - Medallion architecture (bronze=sources / silver=stg+int / gold=marts)
+# Kimball dimensional modelling lives inside `marts`.
+# ---------------------------------------------------------------------------
+models:
+  # Default behaviour for every model under this project
+  +persist_docs:
+    relation: true
+    columns: true
+  +on_schema_change: "append_new_columns"
+  +meta:
+    owner: "data-team@ikks.com"
+    contains_pii: false
+
+  # --- Elementary configuration ---------------------------------------------
+  # Elementary's tables live in their own dataset, prefixed by the medallion
+  # layer for visibility (observability is cross-cutting).
+  elementary:
+    +schema: obs_elementary
+    +tags: ["observability", "elementary"]
+
+  # --- dbt_project_evaluator configuration -----------------------------------
+  dbt_project_evaluator:
+    +schema: obs_project_evaluator
+    +tags: ["observability", "project_evaluator"]
+
+  ikks_data_lab:
+
+    # ============================================================= SILVER ==
+    # `models/0_staging/<source>/`        -> `<env>_silver_staging`
+    # `models/1_intermediate/<domain>/`   -> `<env>_silver_intermediate`
+    # Les préfixes `0_`, `1_`, `2_` ordonnent physiquement les dossiers
+    # dans l'IDE selon leur ordre d'exécution
+    # (0_staging -> 1_intermediate -> 2_marts).
+    # ========================================================================
+    0_staging:
+      +materialized: view
+      +schema: silver_staging
+      +tags: ["silver", "staging"]
+      +meta:
+        medallion_layer: silver
+      dotsoft:
+        +tags: ["domain:retail", "source:dotsoft"]
+      numberly:
+        +tags: ["domain:crm", "source:numberly"]
+      salesforce:
+        +tags: ["domain:marketing", "source:salesforce"]
+      orce:
+        +tags: ["domain:retail", "source:orce"]
+
+    1_intermediate:
+      +materialized: ephemeral
+      +schema: silver_intermediate
+      +tags: ["silver", "intermediate"]
+      +meta:
+        medallion_layer: silver
+
+    # =============================================================== GOLD ==
+    # `models/2_marts/core/`      -> `<env>_gold_core`       (conformed dims)
+    # `models/2_marts/retail/`    -> `<env>_gold_retail`
+    # `models/2_marts/crm/`       -> `<env>_gold_crm`
+    # `models/2_marts/marketing/` -> `<env>_gold_marketing`
+    # ========================================================================
+    2_marts:
+      +materialized: table
+      +tags: ["gold", "mart"]
+      +meta:
+        medallion_layer: gold
+      core:
+        +schema: gold_core
+        +tags: ["gold", "core", "conformed_dim"]
+      retail:
+        +schema: gold_retail
+        +tags: ["gold", "domain:retail"]
+      marketing:
+        +schema: gold_marketing
+        +tags: ["gold", "domain:marketing"]
+      crm:
+        +schema: gold_crm
+        +tags: ["gold", "domain:crm"]
+      # Réconciliation KPI cross-marts (data quality observability).
+      # Materialisé en table pour exposition BI; pas de tag `tier-1` (ne casse
+      # pas le build prod si déconnecté).
+      dq:
+        +schema: gold_dq
+        +tags: ["gold", "domain:dq"]
+      # ML feature tables + BQML training models.
+      # Les modèles taggués `ml:training` sont exclus du build par défaut
+      # (cf. selectors.yml > prod_daily) car ils déclenchent des
+      # CREATE MODEL BQML coûteux et longs. À builder explicitement
+      # via `dbt build --select tag:ml:training` quand on veut retrain.
+      ml:
+        +schema: gold_ml
+        +tags: ["gold", "domain:ml"]
+
+# ---------------------------------------------------------------------------
+# Seeds — silver layer (referential static data)
+# Réactiver le jour où `seeds/` contient au moins un CSV.
+# ---------------------------------------------------------------------------
+# seeds:
+#   ikks_data_lab:
+#     +schema: silver_seeds
+#     +quote_columns: false
+
+# ---------------------------------------------------------------------------
+# Snapshots — silver layer (SCD2 history, Kimball type 2)
+# Réactiver le jour où `snapshots/` contient au moins un snapshot.
+# ---------------------------------------------------------------------------
+# snapshots:
+#   ikks_data_lab:
+#     +target_schema: silver_snapshots
+#     +strategy: timestamp
+#     +invalidate_hard_deletes: true
+
+# ---------------------------------------------------------------------------
+# Tests config - fail-fast severity defaults
+# ---------------------------------------------------------------------------
+tests:
+  +store_failures: true
+  +schema: obs_test_failures
+  +severity: warn
+  ikks_data_lab:
+    2_marts:
+      +severity: error
+
+# ---------------------------------------------------------------------------
+# Docs
+# ---------------------------------------------------------------------------
+on-run-start:
+  - "{{ log('Running ikks-data-lab on target=' ~ target.name ~ ' (schema=' ~ target.schema ~ ')', info=true) }}"
+
+# ---------------------------------------------------------------------------
+# Dispatch order for dbt-utils overrides
+# ---------------------------------------------------------------------------
+dispatch:
+  - macro_namespace: dbt_utils
+    search_order: ['ikks_data_lab', 'dbt_utils']
+  - macro_namespace: dbt
+    search_order: ['ikks_data_lab', 'dbt']
+
+# ---------------------------------------------------------------------------
+# Query-comment - propagates dbt run metadata into BigQuery job labels
+# ---------------------------------------------------------------------------
+query-comment:
+  comment: '{{ query_comment(node) }}'
+  append: true

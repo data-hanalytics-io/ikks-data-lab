@@ -1,0 +1,541 @@
+version: 2
+
+models:
+  - name: stg_dotsoft__articles
+    description: |
+      Couche **silver / staging** de `dotsoft_articles`.
+      Types castés, colonnes renommées en snake_case, PII hashées en SHA-256.
+    meta:
+      medallion_layer: silver
+      source_table: dotsoft_articles
+      contains_pii: false
+    columns:
+      - name: code_rct
+        description: "Code : rct."
+      - name: libelle_produit
+        description: "Libellé : produit."
+      - name: libelle_type_produit
+        description: "Libellé : type produit."
+      - name: code_saison
+        description: "Code : saison."
+      - name: libelle_saison
+        description: "Libellé : saison."
+      - name: code_coloris
+        description: "Code : coloris."
+      - name: libelle_coloris_commercial
+        description: "Libellé : coloris commercial."
+      - name: code_taille
+        description: "Code : taille."
+      - name: libelle_article
+        description: "Libellé : article."
+      - name: code_article
+        description: "Code : article."
+      - name: libelle_secteur_activite
+        description: "Libellé : secteur activite."
+      - name: code_secteur_activite
+        description: "Code : secteur activite."
+      - name: libelle_marque
+        description: "Libellé : marque."
+      - name: code_marque
+        description: "Code : marque."
+      - name: libelle_activite
+        description: "Libellé : activite."
+      - name: code_activite
+        description: "Code : activite."
+      - name: libelle_genre
+        description: "Libellé : genre."
+      - name: code_genre
+        description: "Code : genre."
+      - name: libelle_famille
+        description: "Libellé : famille."
+      - name: code_famille
+        description: "Code : famille."
+      - name: libelle_forme
+        description: "Libellé : forme."
+      - name: code_forme
+        description: "Code : forme."
+      - name: libelle_sous_forme
+        description: "Libellé : sous forme."
+      - name: code_sous_forme
+        description: "Code : sous forme."
+      - name: libelle_theme_creation
+        description: "Libellé : theme creation."
+      - name: code_theme_creation
+        description: "Code : theme creation."
+      - name: libelle_originalite
+        description: "Libellé : originalite."
+      - name: code_originalite
+        description: "Code : originalite."
+      - name: libelle_gamme_age_groupe
+        description: "Libellé : gamme age groupe."
+      - name: code_gamme_age_groupe
+        description: "Code : gamme age groupe."
+      - name: ca_non_article
+        description: "Chiffre d'affaires : non article."
+      - name: _source_zip
+        description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+      - name: _ingested_at
+        description: "Horodatage d'ingestion brut par le loader (UTC)."
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt qui a produit la ligne."
+      - name: _stg_loaded_at
+        description: "Audit : horodatage de matérialisation de la vue staging (`current_timestamp()`)."
+
+  - name: stg_dotsoft__attribututil
+    description: |
+      Couche **silver / staging** de `dotsoft_attribututil`.
+      Types castés, colonnes renommées en snake_case, PII hashées en SHA-256.
+    meta:
+      medallion_layer: silver
+      source_table: dotsoft_attribututil
+      contains_pii: false
+    columns:
+      - name: id_distrib
+        description: "Identifiant : distrib."
+        data_tests:
+          - not_null
+          - unique
+      - name: id_client
+        description: "Identifiant : client."
+      - name: id_ticket
+        description: "Identifiant : ticket."
+      - name: fdate
+        description: "Champ source : fdate."
+      - name: attribut
+        description: "Champ source : attribut."
+      - name: _source_zip
+        description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+      - name: _ingested_at
+        description: "Horodatage d'ingestion brut par le loader (UTC)."
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt qui a produit la ligne."
+      - name: _stg_loaded_at
+        description: "Audit : horodatage de matérialisation de la vue staging (`current_timestamp()`)."
+
+  - name: stg_dotsoft__bon_achat
+    description: |
+      Couche **silver / staging** de `dotsoft_bon_achat`.
+      Types castés, colonnes renommées en snake_case, PII hashées en SHA-256.
+    meta:
+      medallion_layer: silver
+      source_table: dotsoft_bon_achat
+      contains_pii: false
+    columns:
+      - name: id_ba
+        description: "Identifiant : ba."
+        data_tests:
+          - not_null
+          - unique
+      - name: code_magasin
+        description: "Code : magasin."
+      - name: fdate_debut
+        description: "Date (format brut Dotsoft 'YYYY-MM-DD') : debut."
+      - name: fdate_fin
+        description: "Date (format brut Dotsoft 'YYYY-MM-DD') : fin."
+      - name: code_consommateur
+        description: "Code : consommateur."
+      - name: code
+        description: "Champ source : code."
+      - name: annule
+        description: "Champ source : annule."
+      - name: montant_initial
+        description: "Montant : initial."
+      - name: libelle_type_bon_achat
+        description: "Libellé : type bon achat."
+      - name: libelle_type_annulation
+        description: "Libellé : type annulation."
+      - name: id_ticket
+        description: "Identifiant : ticket."
+      - name: consomme
+        description: "Champ source : consomme."
+      - name: code_rct
+        description: "Code : rct."
+      - name: fdate_utilisation
+        description: "Date (format brut Dotsoft 'YYYY-MM-DD') : utilisation."
+      - name: _source_zip
+        description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+      - name: _ingested_at
+        description: "Horodatage d'ingestion brut par le loader (UTC)."
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt qui a produit la ligne."
+      - name: _stg_loaded_at
+        description: "Audit : horodatage de matérialisation de la vue staging (`current_timestamp()`)."
+
+  - name: stg_dotsoft__campagnes_commerciale
+    description: |
+      Couche **silver / staging** de `dotsoft_campagnes_commerciale`.
+      Types castés, colonnes renommées en snake_case, PII hashées en SHA-256.
+    meta:
+      medallion_layer: silver
+      source_table: dotsoft_campagnes_commerciale
+      contains_pii: false
+    columns:
+      - name: code_campagne_commerciale
+        description: "Code : campagne commerciale."
+      - name: libelle_campagne_commerciale
+        description: "Libellé : campagne commerciale."
+      - name: date_debut
+        description: "Date : debut."
+      - name: date_fin
+        description: "Date : fin."
+      - name: nb_boutiques_participantes
+        description: "Nombre : boutiques participantes."
+      - name: code_ean
+        description: "Code : ean."
+      - name: code_promo_wes
+        description: "Code : promo wes."
+      - name: _source_zip
+        description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+      - name: _ingested_at
+        description: "Horodatage d'ingestion brut par le loader (UTC)."
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt qui a produit la ligne."
+      - name: _stg_loaded_at
+        description: "Audit : horodatage de matérialisation de la vue staging (`current_timestamp()`)."
+
+  - name: stg_dotsoft__consommateurs
+    description: |
+      Couche **silver / staging** de `dotsoft_consommateurs`.
+      Types castés, colonnes renommées en snake_case, PII hashées en SHA-256.
+    meta:
+      medallion_layer: silver
+      source_table: dotsoft_consommateurs
+      contains_pii: true
+    columns:
+      - name: id_client
+        description: "Identifiant : client."
+        data_tests:
+          - not_null
+          - unique
+      - name: id_magasin_origine
+        description: "Identifiant : magasin origine."
+      - name: id_magasin_appartenance
+        description: "Identifiant : magasin appartenance."
+      - name: d_creation_compte
+        description: "Date de création compte."
+      - name: segment
+        description: "Champ source : segment."
+      - name: civilite_court
+        description: "Champ source : civilite court."
+      - name: civilite_long
+        description: "Champ source : civilite long."
+      - name: nom_hash
+        description: "Champ source : nom."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: prenom_hash
+        description: "Champ source : prenom."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: adresse1_hash
+        description: "Champ source : adresse1."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: cp
+        description: "Champ source : cp."
+      - name: ville
+        description: "Champ source : ville."
+      - name: departement
+        description: "Champ source : departement."
+      - name: pays
+        description: "Champ source : pays."
+      - name: d_naissance
+        description: "Date de naissance."
+      - name: a_enfant
+        description: "Champ source : a enfant."
+      - name: tel_fixe_hash
+        description: "Champ source : tel fixe."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: tel_mobile_hash
+        description: "Champ source : tel mobile."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: sms_valide
+        description: "Champ source : sms valide."
+      - name: consentement_sms
+        description: "Consentement : sms."
+      - name: consentement_sms_date
+        description: "Consentement : sms date."
+      - name: email_hash
+        description: "Champ source : email."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: email_invalide
+        description: "Champ source : email invalide."
+      - name: consentement_email
+        description: "Consentement : email."
+      - name: consentement_email_date
+        description: "Consentement : email date."
+      - name: consentement_email_partenaire
+        description: "Consentement : email partenaire."
+      - name: consentement_email_partenaire_dt
+        description: "Consentement : email partenaire dt."
+      - name: adresse_valide
+        description: "Champ source : adresse valide."
+      - name: consentement_postal
+        description: "Consentement : postal."
+      - name: consentement_postal_date
+        description: "Consentement : postal date."
+      - name: date_collecte_email
+        description: "Date : collecte email."
+      - name: date_collecte_sms
+        description: "Date : collecte sms."
+      - name: date_collecte_postal
+        description: "Date : collecte postal."
+      - name: langue_communication
+        description: "Champ source : langue communication."
+      - name: d_modification_compte
+        description: "Date de modification compte."
+      - name: consentement_postal_aff
+        description: "Consentement : postal aff."
+      - name: consentement_postal_aff_date
+        description: "Consentement : postal aff date."
+      - name: consentement_postal_partenaire
+        description: "Consentement : postal partenaire."
+      - name: consentement_postal_partenaire_dt
+        description: "Consentement : postal partenaire dt."
+      - name: consentement_email_aff
+        description: "Consentement : email aff."
+      - name: consentement_email_aff_date
+        description: "Consentement : email aff date."
+      - name: consentement_sms_partenaire
+        description: "Consentement : sms partenaire."
+      - name: consentement_sms_partenaire_dt
+        description: "Consentement : sms partenaire dt."
+      - name: consentement_sms_aff
+        description: "Consentement : sms aff."
+      - name: consentement_sms_aff_date
+        description: "Consentement : sms aff date."
+      - name: code_client_eshop
+        description: "Code : client eshop."
+      - name: code_compte_fidelite
+        description: "Code : compte fidelite."
+      - name: code_client_pos
+        description: "Code : client pos."
+      - name: top_eshop
+        description: "Champ source : top eshop."
+      - name: _source_zip
+        description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+      - name: _ingested_at
+        description: "Horodatage d'ingestion brut par le loader (UTC)."
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt qui a produit la ligne."
+      - name: _stg_loaded_at
+        description: "Audit : horodatage de matérialisation de la vue staging (`current_timestamp()`)."
+
+  - name: stg_dotsoft__lignes_ticket
+    description: |
+      Couche **silver / staging** de `dotsoft_lignes_ticket`.
+      Types castés, colonnes renommées en snake_case, PII hashées en SHA-256.
+    meta:
+      medallion_layer: silver
+      source_table: dotsoft_lignes_ticket
+      contains_pii: false
+    columns:
+      - name: id_ligne
+        description: "Identifiant : ligne."
+        data_tests:
+          - not_null
+          - unique
+      - name: id_ticket
+        description: "Identifiant : ticket."
+      - name: code_rct
+        description: "Code : rct."
+      - name: quantite_nette
+        description: "Quantité : nette."
+      - name: quantite_vendue
+        description: "Quantité : vendue."
+      - name: quantite_retournee
+        description: "Quantité : retournee."
+      - name: montant_net_ttc_euro
+        description: "Montant : net ttc euro."
+      - name: montant_net_ttc_devise
+        description: "Montant : net ttc devise."
+      - name: montant_remise_ttc_euro
+        description: "Montant : remise ttc euro."
+      - name: montant_remise_ttc_devise
+        description: "Montant : remise ttc devise."
+      - name: montant_net_ht_euro
+        description: "Montant : net ht euro."
+      - name: montant_net_ht_devise
+        description: "Montant : net ht devise."
+      - name: montant_remise_ht_euro
+        description: "Montant : remise ht euro."
+      - name: montant_remise_ht_devise
+        description: "Montant : remise ht devise."
+      - name: libelle_remise
+        description: "Libellé : remise."
+      - name: taux_tva
+        description: "Champ source : taux tva."
+      - name: code_promotion_manuelle
+        description: "Code : promotion manuelle."
+      - name: code_campgane_principal
+        description: "Code : campgane principal."
+      - name: code_campgane_secondaire
+        description: "Code : campgane secondaire."
+      - name: marge_client
+        description: "Champ source : marge client."
+      - name: _source_zip
+        description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+      - name: _ingested_at
+        description: "Horodatage d'ingestion brut par le loader (UTC)."
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt qui a produit la ligne."
+      - name: _stg_loaded_at
+        description: "Audit : horodatage de matérialisation de la vue staging (`current_timestamp()`)."
+
+  - name: stg_dotsoft__magasin
+    description: |
+      Couche **silver / staging** de `dotsoft_magasin`.
+      Types castés, colonnes renommées en snake_case, PII hashées en SHA-256.
+    meta:
+      medallion_layer: silver
+      source_table: dotsoft_magasin
+      contains_pii: true
+    columns:
+      - name: code_magasin
+        description: "Code : magasin."
+      - name: nom_boutique
+        description: "Nom : boutique."
+      - name: statut_boutique
+        description: "Statut : boutique."
+      - name: groupe
+        description: "Champ source : groupe."
+      - name: entite_distribution
+        description: "Champ source : entite distribution."
+      - name: enseigne
+        description: "Champ source : enseigne."
+      - name: pays
+        description: "Champ source : pays."
+      - name: region
+        description: "Champ source : region."
+      - name: grande_region
+        description: "Champ source : grande region."
+      - name: canal_de_vente
+        description: "Champ source : canal de vente."
+      - name: code_postal
+        description: "Code : postal."
+      - name: adresse_hash
+        description: "Champ source : adresse."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: ville
+        description: "Champ source : ville."
+      - name: ouverture_dominical
+        description: "Champ source : ouverture dominical."
+      - name: horaire_ouverture
+        description: "Champ source : horaire ouverture."
+      - name: adresse_email_magasin
+        description: "Champ source : adresse email magasin."
+      - name: telephone_hash
+        description: "Champ source : telephone."
+        meta: { contains_pii: true, hash: sha256 }
+        data_tests:
+          - pii_columns_are_hashed
+      - name: date_ouverture
+        description: "Date : ouverture."
+      - name: date_fermeture
+        description: "Date : fermeture."
+      - name: code_langue
+        description: "Code : langue."
+      - name: _source_zip
+        description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+      - name: _ingested_at
+        description: "Horodatage d'ingestion brut par le loader (UTC)."
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt qui a produit la ligne."
+      - name: _stg_loaded_at
+        description: "Audit : horodatage de matérialisation de la vue staging (`current_timestamp()`)."
+
+  - name: stg_dotsoft__tickets
+    description: |
+      Couche **silver / staging** de `dotsoft_tickets`.
+      Types castés, colonnes renommées en snake_case, PII hashées en SHA-256.
+    meta:
+      medallion_layer: silver
+      source_table: dotsoft_tickets
+      contains_pii: false
+    columns:
+      - name: id_ticket
+        description: "Identifiant : ticket."
+        data_tests:
+          - not_null
+          - unique
+      - name: code_consommateur
+        description: "Code : consommateur."
+      - name: code_compte_fidelite
+        description: "Code : compte fidelite."
+      - name: date_ticket
+        description: "Date : ticket."
+      - name: code_magasin
+        description: "Code : magasin."
+      - name: quantite_nette_ticket
+        description: "Quantité : nette ticket."
+      - name: quantite_vendue_ticket
+        description: "Quantité : vendue ticket."
+      - name: quantite_retour_ticket
+        description: "Quantité : retour ticket."
+      - name: montant_net_ttc_euro
+        description: "Montant : net ttc euro."
+      - name: montant_net_ttc_devise
+        description: "Montant : net ttc devise."
+      - name: montant_remise_ttc_euro
+        description: "Montant : remise ttc euro."
+      - name: montant_remise_ttc_devise
+        description: "Montant : remise ttc devise."
+      - name: montant_net_ht_euro
+        description: "Montant : net ht euro."
+      - name: montant_net_ht_devise
+        description: "Montant : net ht devise."
+      - name: montant_remise_ht_euro
+        description: "Montant : remise ht euro."
+      - name: montant_remise_ht_devise
+        description: "Montant : remise ht devise."
+      - name: devise
+        description: "Champ source : devise."
+      - name: code_campagne_commerciale_1
+        description: "Code : campagne commerciale 1."
+      - name: code_campagne_commerciale_2
+        description: "Code : campagne commerciale 2."
+      - name: soldes
+        description: "Champ source : soldes."
+      - name: promotion_hors_solde
+        description: "Champ source : promotion hors solde."
+      - name: montant_bon_achat_emis_euro
+        description: "Montant : bon achat emis euro."
+      - name: montant_bon_achat_emis_devise
+        description: "Montant : bon achat emis devise."
+      - name: montant_bon_achat_util_euro
+        description: "Montant : bon achat util euro."
+      - name: montant_bon_achat_util_devise
+        description: "Montant : bon achat util devise."
+      - name: nombre_de_points_utilises
+        description: "Nombre : de points utilises."
+      - name: nombre_de_points_acquis
+        description: "Nombre : de points acquis."
+      - name: nom_employe
+        description: "Nom : employe."
+      - name: id_caisse
+        description: "Identifiant : caisse."
+      - name: heure_ticket
+        description: "Champ source : heure ticket."
+      - name: date_commande_reelle_eshop
+        description: "Date : commande reelle eshop."
+      - name: code_barre_ticket
+        description: "Code : barre ticket."
+      - name: _source_zip
+        description: "Nom du fichier ZIP source ayant alimenté la ligne (audit Dotsoft)."
+      - name: _ingested_at
+        description: "Horodatage d'ingestion brut par le loader (UTC)."
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt qui a produit la ligne."
+      - name: _stg_loaded_at
+        description: "Audit : horodatage de matérialisation de la vue staging (`current_timestamp()`)."

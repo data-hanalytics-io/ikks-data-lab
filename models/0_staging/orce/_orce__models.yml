@@ -1,0 +1,35 @@
+version: 2
+
+models:
+  - name: stg_orce__transactions
+    description: |
+      Couche **silver / staging** de `orce_transactions`.
+      Types castés, colonnes renommées en snake_case, PII hashées en SHA-256.
+    meta:
+      medallion_layer: silver
+      source_table: orce_transactions
+      contains_pii: false
+    columns:
+      - name: transaction_id
+        description: "Champ source : transaction id."
+        data_tests:
+          - not_null
+          - unique
+      - name: customer_id
+        description: "Champ source : customer id."
+      - name: store_id
+        description: "Champ source : store id."
+      - name: channel
+        description: "Champ source : channel."
+      - name: transaction_ts
+        description: "Champ source : transaction ts."
+      - name: amount
+        description: "Champ source : amount."
+      - name: currency
+        description: "Champ source : currency."
+      - name: raw
+        description: "Champ source : raw."
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt."
+      - name: _stg_loaded_at
+        description: "Audit : horodatage de matérialisation de la vue staging."
