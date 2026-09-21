@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ikks-bq-mcp"
+version = "0.1.0"
+description = "Serveur MCP IKKS : requêtes BigQuery en lecture seule avec authentification Google par utilisateur, catalogue dbt et définitions de KPI"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Proprietary" }
+authors = [{ name = "IKKS Data Team", email = "data-team@ikks.com" }]
+dependencies = [
+    "mcp>=2.0.0",
+    "google-cloud-bigquery>=3.25.0",
+    "google-auth>=2.30.0",
+    "google-auth-oauthlib>=1.2.0",
+    "sqlglot>=25.0.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+
+[project.scripts]
+ikks-bq-mcp = "ikks_bq_mcp.__main__:cli"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ikks_bq_mcp"]
+# Le `.gitignore` du repo exclut `*.json` par sécurité (clés de service). Sans ce
+# réglage, hatchling suivrait cette règle et le contexte dbt embarqué
+# (`data/dbt_context.json`) serait absent du wheel distribué.
+ignore-vcs = true
+
+[tool.pytest.ini_options]
+# Les tests importent le package depuis `src/` sans dépendre d'une installation
+# editable, pour rester exécutables tels quels en CI.
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
