@@ -16,6 +16,10 @@ elementary_output/
 colibri_output/
 .osmosis/
 
+# ---- Serveur MCP ----
+mcp_server/dist/
+mcp_server/.venv/
+
 # ---- Python / venv ----
 .venv/
 venv/
@@ -40,6 +44,10 @@ __pycache__/
 keyfile*.json
 service-account*.json
 credentials*.json
+# Contexte dbt compilé, embarqué dans le serveur MCP : généré par
+# `mcp_server/scripts/build_dbt_context.py`, mais versionné car il est distribué
+# aux collaborateurs qui n'ont pas le répertoire `target/`.
+!mcp_server/src/ikks_bq_mcp/data/dbt_context.json
 
 # ---- IDE / OS ----
 .idea/

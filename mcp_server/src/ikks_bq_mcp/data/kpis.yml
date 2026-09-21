@@ -1,0 +1,1166 @@
+# =============================================================================
+# Catalogue de KPI IKKS — définitions canoniques exposées par le serveur MCP.
+#
+# C'est la source de vérité partagée : quand deux personnes parlent de « CA » ou
+# de « churn », c'est cette définition qui tranche. Les formules reproduisent
+# exactement ce qu'implémentent les modèles dbt de la couche gold, pour éviter
+# qu'un KPI recalculé à la main dans une conversation Claude diverge du chiffre
+# affiché en BI.
+#
+# Ajouter un KPI : une entrée ici + vérifier que `primary_source` existe bien
+# dans `dbt_context.json`. Le tool `kpi_validate` contrôle cette cohérence.
+# =============================================================================
+version: 1
+updated_at: "2026-09-20"
+owner: data-team@ikks.com
+
+conventions:
+  devise: >-
+    Tous les montants `*_eur` sont en euros. Les colonnes `*_local` sont dans la
+    devise du magasin et ne doivent jamais être sommées avec les montants EUR.
+  ttc_vs_ht: >-
+    Le CA de référence pour le pilotage commercial est le TTC
+    (`net_amount_incl_tax_eur`). Le HT (`net_amount_excl_tax_eur`) sert aux
+    calculs de marge et aux réconciliations comptables. Toujours préciser lequel
+    est utilisé dans une réponse.
+  net_vs_brut: >-
+    Toutes les mesures `net_*` sont nettes des retours : un retour génère des
+    quantités et montants négatifs. Ne jamais filtrer les lignes négatives sans
+    le dire, cela gonfle artificiellement le CA.
+  periode_analyse: >-
+    Les colonnes `*_ytd` sont calculées depuis `analysis_start_date`
+    (cf. `business_params` du contexte dbt), pas depuis le 1er janvier de
+    l'année en cours.
+  partitionnement: >-
+    `fct_sales` et `fct_sales_lines` sont partitionnées par `sale_date`,
+    `fct_marketing_engagement` par `event_date`. Toute requête sur ces tables
+    doit filtrer sur ces colonnes, sinon elle scanne tout l'historique.
+  grain: >-
+    `fct_sales` = 1 ligne par ticket. `fct_sales_lines` = 1 ligne par ligne
+    article. Ne jamais joindre les deux sans agréger, sous peine de doubler le CA.
+  perimetres: >-
+    Trois périmètres de vente coexistent et ne se substituent pas : `fct_sales`
+    (encaissements des caisses physiques Inetum et Dotsoft, marketplace incluse),
+    `agg_sfcc_sales_daily` / `fct_sfcc_orders` (commandes eshop SFCC) et les marts
+    GA4 (mesure web). Une réponse doit toujours nommer le périmètre utilisé ; ne
+    jamais additionner les trois ni présenter l'un comme « le CA IKKS » sans le
+    préciser.
+  attribution_web: >-
+    Le `revenue` des marts GA4 et marketing est un CA attribué en last click sur
+    les sessions consenties : c'est un proxy, structurellement différent du CA
+    SFCC réel (`revenue_incl_tax`). Pour un ROAS communiqué au métier, préciser
+    quel numérateur est utilisé.
+  snapshots_stock: >-
+    Les tables de stock sont des photographies à une date
+    (`stock_snapshot_date`, `snap_date`), pas des flux cumulables. Toujours
+    travailler sur un seul snapshot ; l'historique se lit dans
+    `fct_inetum__inventory_snapshot_history`.
+
+kpis:
+  # ========================================================== RETAIL / VENTES
+  - id: ca_net_ttc
+    label: Chiffre d'affaires net TTC
+    domain: retail
+    definition: >-
+      Chiffre d'affaires encaissé toutes taxes comprises, net des retours et des
+      remises. KPI commercial de référence pour le suivi de l'activité.
+    formula: sum(net_amount_incl_tax_eur)
+    unit: EUR
+    grain_source: 1 ligne par ticket
+    primary_source: fct_sales
+    relation: ikks-data-lab.mart_gold_retail.fct_sales
+    partition_column: sale_date
+    sql: |
+      select
+          date_trunc(sale_date, month) as mois,
+          sum(net_amount_incl_tax_eur) as ca_net_ttc_eur
+      from `ikks-data-lab.mart_gold_retail.fct_sales`
+      where sale_date >= date_trunc(date_sub(current_date(), interval 12 month), month)
+      group by mois
+      order by mois
+    pitfalls:
+      - Déjà net des remises : ne pas soustraire `discount_incl_tax_eur` une seconde fois.
+      - >-
+        `fct_sales_lines` donne le même total via `net_amount_incl_tax_eur`, mais
+        au grain ligne. Les deux doivent concorder à 0,5 % près, ce que contrôle
+        `dq_kpi_reconciliation`.
+      - Le CA des ventes anonymes (sans `customer_key`) est inclus ici mais absent des marts CRM.
+    validated_by: dq_kpi_reconciliation
+    related: [ca_net_ht, nb_tickets, panier_moyen, taux_de_remise]
+
+  - id: ca_net_ht
+    label: Chiffre d'affaires net HT
+    domain: retail
+    definition: >-
+      Chiffre d'affaires hors taxes, net des retours et remises. Base de calcul
+      du taux de marge et des réconciliations comptables.
+    formula: sum(net_amount_excl_tax_eur)
+    unit: EUR
+    grain_source: 1 ligne par ticket
+    primary_source: fct_sales
+    relation: ikks-data-lab.mart_gold_retail.fct_sales
+    partition_column: sale_date
+    sql: |
+      select
+          date_trunc(sale_date, month)                as mois,
+          sum(net_amount_excl_tax_eur)                as ca_net_ht_eur,
+          sum(net_amount_incl_tax_eur)                as ca_net_ttc_eur,
+          safe_divide(sum(net_amount_incl_tax_eur), sum(net_amount_excl_tax_eur)) - 1 as taux_tva_implicite
+      from `ikks-data-lab.mart_gold_retail.fct_sales`
+      where sale_date >= date_trunc(date_sub(current_date(), interval 12 month), month)
+      group by mois
+      order by mois
+    pitfalls:
+      - Le taux de TVA implicite varie selon le pays du magasin, ne pas le supposer à 20 %.
+    related: [ca_net_ttc, taux_de_marge]
+
+  - id: nb_tickets
+    label: Nombre de tickets
+    domain: retail
+    definition: >-
+      Nombre de transactions encaissées. Équivalent du nombre de ventes, sert de
+      dénominateur au panier moyen.
+    formula: count(distinct source_ticket_id)
+    unit: tickets
+    grain_source: 1 ligne par ticket
+    primary_source: fct_sales
+    relation: ikks-data-lab.mart_gold_retail.fct_sales
+    partition_column: sale_date
+    sql: |
+      select
+          date_trunc(sale_date, month)         as mois,
+          count(distinct source_ticket_id)     as nb_tickets
+      from `ikks-data-lab.mart_gold_retail.fct_sales`
+      where sale_date >= date_trunc(date_sub(current_date(), interval 12 month), month)
+      group by mois
+      order by mois
+    pitfalls:
+      - >-
+        La source Dotsoft contient des `id_ticket` dupliqués, dédupliqués dans
+        `fct_sales`. Utiliser `count(distinct source_ticket_id)` plutôt que
+        `count(*)` reste la formulation la plus sûre.
+      - Un ticket de retour pur compte comme un ticket, avec un CA négatif.
+    validated_by: dq_kpi_reconciliation
+    related: [ca_net_ttc, panier_moyen]
+
+  - id: panier_moyen
+    label: Panier moyen TTC
+    domain: retail
+    definition: >-
+      CA net TTC divisé par le nombre de tickets sur la même période et le même
+      périmètre. Jamais une moyenne de moyennes.
+    formula: sum(net_amount_incl_tax_eur) / count(distinct source_ticket_id)
+    unit: EUR
+    grain_source: 1 ligne par ticket
+    primary_source: fct_sales
+    relation: ikks-data-lab.mart_gold_retail.fct_sales
+    partition_column: sale_date
+    sql: |
+      select
+          date_trunc(sale_date, month)                                             as mois,
+          safe_divide(sum(net_amount_incl_tax_eur), count(distinct source_ticket_id)) as panier_moyen_ttc_eur,
+          safe_divide(sum(net_quantity), count(distinct source_ticket_id))            as articles_par_ticket
+      from `ikks-data-lab.mart_gold_retail.fct_sales`
+      where sale_date >= date_trunc(date_sub(current_date(), interval 12 month), month)
+      group by mois
+      order by mois
+    pitfalls:
+      - >-
+        Ne jamais faire `avg(net_amount_incl_tax_eur)` sur des données déjà
+        agrégées : le résultat diffère du ratio CA/tickets.
+      - >-
+        `avg_basket_value_eur` dans les marts CRM est un panier moyen *par
+        client* sur toute sa vie, ce n'est pas ce KPI.
+    related: [ca_net_ttc, nb_tickets, nb_articles_vendus]
+
+  - id: nb_articles_vendus
+    label: Nombre d'articles vendus (net)
+    domain: retail
+    definition: Quantité d'articles vendus nette des retours.
+    formula: sum(net_quantity)
+    unit: unités
+    grain_source: 1 ligne par ticket (ou par ligne article dans fct_sales_lines)
+    primary_source: fct_sales
+    relation: ikks-data-lab.mart_gold_retail.fct_sales
+    partition_column: sale_date
+    sql: |
+      select
+          date_trunc(sale_date, month) as mois,
+          sum(sold_quantity)           as articles_vendus,
+          sum(returned_quantity)       as articles_retournes,
+          sum(net_quantity)            as articles_nets
+      from `ikks-data-lab.mart_gold_retail.fct_sales`
+      where sale_date >= date_trunc(date_sub(current_date(), interval 12 month), month)
+      group by mois
+      order by mois
+    pitfalls:
+      - >-
+        `net_quantity = sold_quantity - returned_quantity`. Pour une analyse
+        produit, passer par `fct_sales_lines` qui porte `product_key`.
+      - >-
+        Certaines lignes ne sont pas des articles (bons d'achat, frais de port) :
+        voir `non_article_revenue_flag` sur `dim_products`.
+    related: [taux_de_retour, nb_tickets]
+
+  - id: taux_de_retour
+    label: Taux de retour
+    domain: retail
+    definition: Part des articles vendus qui sont retournés, en volume.
+    formula: sum(returned_quantity) / sum(sold_quantity)
+    unit: ratio
+    grain_source: 1 ligne par ticket
+    primary_source: fct_sales
+    relation: ikks-data-lab.mart_gold_retail.fct_sales
+    partition_column: sale_date
+    sql: |
+      select
+          date_trunc(sale_date, month)                                        as mois,
+          safe_divide(sum(returned_quantity), nullif(sum(sold_quantity), 0))  as taux_de_retour
+      from `ikks-data-lab.mart_gold_retail.fct_sales`
+      where sale_date >= date_trunc(date_sub(current_date(), interval 12 month), month)
+      group by mois
+      order by mois
+    pitfalls:
+      - >-
+        Un retour est daté du jour où il est encaissé, pas du jour de l'achat
+        initial : sur un mois donné le taux peut dépasser 100 % en fin de saison.
+      - >-
+        `fct_product_performance.return_rate_lifetime` donne le même ratio par
+        produit sur toute la durée de vie, pas sur une période.
+    related: [nb_articles_vendus, velocite_produit]
+
+  - id: taux_de_remise
+    label: Taux de remise
+    domain: retail
+    definition: >-
+      Part de la remise dans le CA brut TTC (avant remise). Mesure la pression
+      promotionnelle.
+    formula: sum(discount_incl_tax_eur) / (sum(net_amount_incl_tax_eur) + sum(discount_incl_tax_eur))
+    unit: ratio
+    grain_source: 1 ligne par ticket
+    primary_source: fct_sales
+    relation: ikks-data-lab.mart_gold_retail.fct_sales
+    partition_column: sale_date
+    sql: |
+      select
+          date_trunc(sale_date, month) as mois,
+          sum(discount_incl_tax_eur)   as remise_ttc_eur,
+          safe_divide(
+              sum(discount_incl_tax_eur),
+              nullif(sum(net_amount_incl_tax_eur) + sum(discount_incl_tax_eur), 0)
+          )                            as taux_de_remise
+      from `ikks-data-lab.mart_gold_retail.fct_sales`
+      where sale_date >= date_trunc(date_sub(current_date(), interval 12 month), month)
+      group by mois
+      order by mois
+    pitfalls:
+      - >-
+        Le dénominateur est le CA *brut* reconstitué (net + remise), pas le CA net.
+      - >-
+        Distinguer soldes et promotions hors soldes via `is_sale_period` et
+        `is_offsale_promo` sur `fct_sales`.
+    related: [ca_net_ttc, taux_de_marge]
+
+  - id: taux_de_marge
+    label: Taux de marge
+    domain: retail
+    definition: >-
+      Marge commerciale rapportée au CA net HT, selon la même formule que
+      `fct_product_performance.margin_rate`.
+    formula: sum(total_margin_eur) / sum(net_amount_excl_tax_eur)
+    unit: ratio
+    grain_source: 1 ligne par ligne article
+    primary_source: fct_sales_lines
+    relation: ikks-data-lab.mart_gold_retail.fct_sales_lines
+    partition_column: sale_date
+    sql: |
+      select
+          date_trunc(sale_date, month)                                            as mois,
+          sum(customer_margin)                                                    as marge_eur,
+          sum(net_amount_excl_tax_eur)                                            as ca_net_ht_eur,
+          safe_divide(sum(customer_margin), nullif(sum(net_amount_excl_tax_eur), 0)) as taux_de_marge
+      from `ikks-data-lab.mart_gold_retail.fct_sales_lines`
+      where sale_date >= date_trunc(date_sub(current_date(), interval 12 month), month)
+      group by mois
+      order by mois
+    pitfalls:
+      - >-
+        La marge est portée par la ligne article (`customer_margin`), le
+        dénominateur doit donc être du HT au même grain.
+      - >-
+        Les lignes sans prix de revient renseigné sortent une marge nulle et
+        tirent le taux vers le bas. Vérifier la couverture avant de conclure.
+    related: [ca_net_ht, taux_de_remise, pareto_produit]
+
+  - id: velocite_produit
+    label: Vélocité produit
+    domain: retail
+    definition: >-
+      Unités vendues par jour sur les 30 derniers jours, utilisée pour classer
+      les produits en `velocity_class` (rotation rapide / lente).
+    formula: units_sold_30d / 30
+    unit: unités/jour
+    grain_source: 1 ligne par produit
+    primary_source: fct_product_performance
+    relation: ikks-data-lab.mart_gold_retail.fct_product_performance
+    sql: |
+      select
+          product_name,
+          brand,
+          family,
+          velocity_class,
+          velocity_units_per_day_30d,
+          units_sold_30d,
+          revenue_incl_tax_30d_eur,
+          return_rate_lifetime,
+          margin_rate
+      from `ikks-data-lab.mart_gold_retail.fct_product_performance`
+      where units_sold_30d > 0
+      order by velocity_units_per_day_30d desc
+      limit 50
+    pitfalls:
+      - >-
+        Table pré-agrégée sur toute la durée de vie des produits : elle ne permet
+        pas d'analyse sur une période arbitraire, passer par `fct_sales_lines`
+        pour cela.
+      - Un produit lancé il y a 10 jours a une vélocité 30 j mécaniquement diluée.
+    related: [pareto_produit, taux_de_retour]
+
+  - id: pareto_produit
+    label: Pareto / classification ABC produit
+    domain: retail
+    definition: >-
+      Classement ABC des produits par CA depuis `analysis_start_date` :
+      classe A = 80 % du CA cumulé, B = 80-95 %, C = le reste.
+    formula: classement par cumulative_revenue_pct sur revenue_ytd_eur
+    unit: classe
+    grain_source: 1 ligne par produit
+    primary_source: agg_product_abc
+    relation: ikks-data-lab.mart_gold_retail.agg_product_abc
+    sql: |
+      select
+          abc_class,
+          count(*)                                          as nb_produits,
+          sum(revenue_ytd_eur)                              as ca_ytd_eur,
+          safe_divide(sum(revenue_ytd_eur), max(total_revenue_ytd_eur)) as part_du_ca,
+          max(pct_products_to_80)                           as pct_produits_pour_80pct_ca
+      from `ikks-data-lab.mart_gold_retail.agg_product_abc`
+      group by abc_class
+      order by abc_class
+    pitfalls:
+      - >-
+        `is_pareto_validated` indique si la distribution suit bien une loi de
+        Pareto. Si faux, ne pas présenter le résultat comme un « 80/20 ».
+      - Le périmètre est le CA depuis `analysis_start_date`, pas les 12 derniers mois.
+    related: [pareto_client, velocite_produit]
+
+  # ============================================================== CRM / CLIENT
+  - id: clients_actifs_12m
+    label: Clients actifs sur 12 mois
+    domain: crm
+    definition: >-
+      Nombre de clients identifiés ayant réalisé au moins un achat sur les
+      12 derniers mois.
+    formula: count(distinct customer_key) where orders_last_12m > 0
+    unit: clients
+    grain_source: 1 ligne par client
+    primary_source: fct_customer_metrics
+    relation: ikks-data-lab.mart_gold_crm.fct_customer_metrics
+    sql: |
+      select
+          count(*)                                              as clients_actifs_12m,
+          sum(revenue_last_12m_eur)                             as ca_12m_eur,
+          safe_divide(sum(revenue_last_12m_eur), count(*))      as ca_moyen_par_client_eur,
+          safe_divide(sum(orders_last_12m), count(*))           as commandes_moyennes_par_client
+      from `ikks-data-lab.mart_gold_crm.fct_customer_metrics`
+      where orders_last_12m > 0
+    pitfalls:
+      - >-
+        Seuls les clients *identifiés* sont comptés : les ventes anonymes
+        existent dans `fct_sales` sans `customer_key` et ne remontent pas ici.
+      - >-
+        Le CA des marts CRM est donc structurellement inférieur au CA de
+        `fct_sales`. Cet écart est normal et doit être expliqué, pas corrigé.
+    related: [taux_de_churn, recrutement_clients, cltv]
+
+  - id: taux_de_churn
+    label: Taux de churn client
+    domain: crm
+    definition: >-
+      Part des clients considérés comme perdus, c'est-à-dire sans aucun achat
+      depuis `churn_window_days` jours (180 par défaut, soit une saison plus un
+      mois de tampon).
+    formula: countif(is_churned) / count(*)
+    unit: ratio
+    grain_source: 1 ligne par client
+    primary_source: agg_customer_churn
+    relation: ikks-data-lab.mart_gold_crm.agg_customer_churn
+    sql: |
+      select
+          churn_status,
+          churn_risk_bucket,
+          count(*)                          as nb_clients,
+          sum(total_revenue_eur)            as ca_historique_eur,
+          avg(days_since_last_order)        as anciennete_moyenne_jours
+      from `ikks-data-lab.mart_gold_crm.agg_customer_churn`
+      group by churn_status, churn_risk_bucket
+      order by churn_status, churn_risk_bucket
+    pitfalls:
+      - >-
+        Définition par inactivité, pas par résiliation : un client « churné »
+        peut revenir, ce qui le fait sortir du churn au prochain rafraîchissement.
+      - >-
+        La fenêtre est un paramètre projet (`churn_window_days`). Toute analyse
+        qui change cette fenêtre doit le dire explicitement.
+      - >-
+        Les clients récents (moins de 180 jours d'ancienneté) n'ont pas eu le
+        temps de churner : les inclure dilue le taux vers le bas.
+    related: [clients_actifs_12m, segments_rfm, retention_cohorte]
+
+  - id: segments_rfm
+    label: Segmentation RFM
+    domain: crm
+    definition: >-
+      Segmentation Récence / Fréquence / Montant en 11 segments métier
+      (CHAMPIONS, LOYAL, AT_RISK, LOST, etc.), à partir de scores 1 à 5 sur les
+      12 derniers mois.
+    formula: quintiles r_score / f_score / m_score puis règles de segmentation
+    unit: segment
+    grain_source: 1 ligne par client
+    primary_source: agg_customer_rfm
+    relation: ikks-data-lab.mart_gold_crm.agg_customer_rfm
+    sql: |
+      select
+          rfm_segment,
+          count(*)                                        as nb_clients,
+          round(avg(days_since_last_order), 0)            as recence_moyenne_jours,
+          round(avg(orders_last_12m), 2)                  as frequence_12m,
+          round(avg(revenue_last_12m_eur), 2)             as ca_12m_moyen_eur,
+          round(avg(avg_basket_value_eur), 2)             as panier_moyen_eur
+      from `ikks-data-lab.mart_gold_crm.agg_customer_rfm`
+      group by rfm_segment
+      order by nb_clients desc
+    pitfalls:
+      - >-
+        Les scores sont des quintiles *relatifs* à la base à la date du build :
+        ils ne sont pas comparables d'un rafraîchissement à l'autre en absolu.
+      - >-
+        `r_score` élevé = achat récent. L'intuition inverse est une erreur
+        fréquente.
+      - Ne pas confondre `rfm_segment` (comportement) et `vip_tier` (valeur).
+    related: [vip_tiers, taux_de_churn, cltv]
+
+  - id: vip_tiers
+    label: Paliers VIP
+    domain: crm
+    definition: >-
+      Segmentation par valeur sur le CA depuis `analysis_start_date` :
+      VIP_PLATINUM = top 5 %, VIP_GOLD = 5-15 %, VIP_SILVER = 15-30 %, le reste
+      REGULAR.
+    formula: percent_rank() sur revenue_ytd_eur décroissant, comparé aux percentiles projet
+    unit: palier
+    grain_source: 1 ligne par client
+    primary_source: agg_customer_vip
+    relation: ikks-data-lab.mart_gold_crm.agg_customer_vip
+    sql: |
+      select
+          vip_tier,
+          count(*)                                                as nb_clients,
+          sum(revenue_ytd_eur)                                    as ca_ytd_eur,
+          safe_divide(sum(revenue_ytd_eur), sum(sum(revenue_ytd_eur)) over ()) as part_du_ca_ytd,
+          round(avg(avg_basket_value_eur), 2)                     as panier_moyen_eur,
+          countif(is_churned)                                     as dont_churnes
+      from `ikks-data-lab.mart_gold_crm.agg_customer_vip`
+      group by vip_tier
+      order by ca_ytd_eur desc
+    pitfalls:
+      - >-
+        Les seuils sont des percentiles, donc les effectifs sont mécaniquement
+        stables : une hausse du nombre de VIP ne veut rien dire, regarder leur CA.
+      - >-
+        `revenue_percentile_inv` vaut 0 pour le meilleur client (rang inversé),
+        ce qui surprend souvent.
+    related: [segments_rfm, cltv, pareto_client]
+
+  - id: cltv
+    label: Valeur vie client (CLTV)
+    domain: crm
+    definition: >-
+      Valeur vie client, somme du CA historique réalisé et d'une projection
+      basée sur la fréquence d'achat, le panier moyen et une durée de vie ajustée
+      par le palier VIP.
+    formula: total_cltv_eur = historical_cltv_eur + predicted_cltv_eur
+    unit: EUR
+    grain_source: 1 ligne par client
+    primary_source: fct_customer_cltv
+    relation: ikks-data-lab.mart_gold_crm.fct_customer_cltv
+    sql: |
+      select
+          vip_tier,
+          rfm_segment,
+          count(*)                              as nb_clients,
+          round(avg(historical_cltv_eur), 2)    as cltv_historique_moyenne_eur,
+          round(avg(predicted_cltv_eur), 2)     as cltv_projetee_moyenne_eur,
+          round(avg(total_cltv_eur), 2)         as cltv_totale_moyenne_eur
+      from `ikks-data-lab.mart_gold_crm.fct_customer_cltv`
+      group by vip_tier, rfm_segment
+      order by cltv_totale_moyenne_eur desc
+    pitfalls:
+      - >-
+        `predicted_cltv_eur` est un modèle déterministe simple, pas une
+        prédiction statistique. Ne pas le présenter comme une prévision fiable
+        au niveau individuel.
+      - >-
+        Les clients churnés gardent une CLTV projetée : filtrer sur
+        `is_churned = false` pour un potentiel actionnable.
+    related: [vip_tiers, segments_rfm, clients_actifs_12m]
+
+  - id: retention_cohorte
+    label: Rétention par cohorte
+    domain: crm
+    definition: >-
+      Part des clients d'une cohorte mensuelle (mois du premier achat) encore
+      actifs N mois plus tard.
+    formula: active_customers / cohort_size
+    unit: ratio
+    grain_source: 1 ligne par (cohorte, mois d'ancienneté)
+    primary_source: agg_customer_retention_cohort
+    relation: ikks-data-lab.mart_gold_crm.agg_customer_retention_cohort
+    sql: |
+      select
+          cohort_month,
+          cohort_size,
+          months_since_signup,
+          active_customers,
+          retention_rate
+      from `ikks-data-lab.mart_gold_crm.agg_customer_retention_cohort`
+      where cohort_month >= date_trunc(date_sub(current_date(), interval 24 month), month)
+        and months_since_signup <= 12
+      order by cohort_month, months_since_signup
+    pitfalls:
+      - >-
+        Les cohortes récentes n'ont pas encore de recul sur les mois élevés :
+        comparer uniquement à ancienneté égale.
+      - >-
+        Le mois 0 vaut 100 % par construction, l'exclure des moyennes de
+        rétention.
+    related: [taux_de_churn, clients_actifs_12m]
+
+  - id: pareto_client
+    label: Pareto / classification ABC client
+    domain: crm
+    definition: >-
+      Classement ABC des clients par CA depuis `analysis_start_date` :
+      classe A = 80 % du CA cumulé, B = 80-95 %, C = le reste.
+    formula: classement par cumulative_revenue_pct sur revenue_ytd_eur
+    unit: classe
+    grain_source: 1 ligne par client
+    primary_source: agg_customer_abc
+    relation: ikks-data-lab.mart_gold_crm.agg_customer_abc
+    sql: |
+      select
+          abc_class,
+          count(*)                                                      as nb_clients,
+          sum(revenue_ytd_eur)                                          as ca_ytd_eur,
+          safe_divide(sum(revenue_ytd_eur), max(total_revenue_ytd_eur))  as part_du_ca,
+          max(pct_customers_to_80)                                      as pct_clients_pour_80pct_ca
+      from `ikks-data-lab.mart_gold_crm.agg_customer_abc`
+      group by abc_class
+      order by abc_class
+    pitfalls:
+      - Ne porte que sur les clients identifiés, comme tous les marts CRM.
+      - Vérifier `is_pareto_validated` avant de parler de règle 80/20.
+    related: [pareto_produit, vip_tiers]
+
+  - id: recrutement_clients
+    label: Recrutement de nouveaux clients
+    domain: crm
+    definition: >-
+      Nombre de clients dont le premier achat identifié tombe dans la période
+      analysée.
+    formula: count(distinct customer_key) group by month(first_order_date)
+    unit: clients
+    grain_source: 1 ligne par client
+    primary_source: fct_customer_metrics
+    relation: ikks-data-lab.mart_gold_crm.fct_customer_metrics
+    sql: |
+      select
+          date_trunc(first_order_date, month)   as mois_recrutement,
+          count(*)                              as nouveaux_clients,
+          round(avg(avg_basket_value_eur), 2)   as panier_moyen_initial_eur,
+          countif(total_orders > 1)             as dont_reachat
+      from `ikks-data-lab.mart_gold_crm.fct_customer_metrics`
+      where first_order_date >= date_trunc(date_sub(current_date(), interval 24 month), month)
+      group by mois_recrutement
+      order by mois_recrutement
+    pitfalls:
+      - >-
+        Un client peut apparaître « recruté » tardivement s'il a d'abord acheté
+        de façon anonyme puis s'est identifié.
+      - >-
+        Ne pas confondre avec `first_seen_date` de `dim_customers`, qui est la
+        date de création de la fiche client, pas du premier achat.
+    related: [clients_actifs_12m, retention_cohorte]
+
+  # =============================================================== MARKETING
+  - id: engagement_marketing
+    label: Engagement marketing multicanal
+    domain: marketing
+    definition: >-
+      Volume d'événements d'engagement (envois, ouvertures, clics, désinscriptions)
+      par canal et par système source, unifiés depuis Salesforce et Numberly.
+    formula: count(distinct engagement_key) par channel et event_type
+    unit: événements
+    grain_source: 1 ligne par événement
+    primary_source: fct_marketing_engagement
+    relation: ikks-data-lab.mart_gold_marketing.fct_marketing_engagement
+    partition_column: event_date
+    sql: |
+      select
+          date_trunc(event_date, month)  as mois,
+          channel,
+          event_type,
+          count(*)                       as nb_evenements,
+          count(distinct source_contact_id) as contacts_touches
+      from `ikks-data-lab.mart_gold_marketing.fct_marketing_engagement`
+      where event_date >= date_trunc(date_sub(current_date(), interval 12 month), month)
+      group by mois, channel, event_type
+      order by mois, channel, nb_evenements desc
+    pitfalls:
+      - >-
+        Les taux d'ouverture et de clic se calculent en rapportant les événements
+        au nombre d'envois du *même* canal et de la même période, via un pivot
+        sur `event_type`.
+      - >-
+        Salesforce et Numberly peuvent tracer le même envoi : dédupliquer par
+        `source_system` avant de faire un total, ou raisonner par système.
+      - >-
+        `source_contact_id` n'est pas un `customer_key` : le rapprochement avec
+        les marts CRM n'est pas garanti à 100 %.
+      - >-
+        Cette table était **vide** en production à la dernière génération du
+        contexte : la requête renverra zéro sans erreur. Vérifier son volume avec
+        `dbt_get_model fct_marketing_engagement` avant de conclure à une absence
+        d'activité marketing.
+    related: [taux_optin]
+
+  - id: taux_optin
+    label: Taux d'opt-in marketing
+    domain: marketing
+    definition: >-
+      Part des clients ayant un consentement marketing actif, par canal (email,
+      SMS, courrier).
+    formula: countif(consentement actif) / count(*)
+    unit: ratio
+    grain_source: 1 ligne par client
+    primary_source: dim_customers
+    relation: ikks-data-lab.mart_gold_core.dim_customers
+    sql: |
+      select
+          marketing_optin_status,
+          count(*)                              as nb_clients,
+          countif(consentement_email = 1)       as optin_email,
+          countif(consentement_sms = 1)         as optin_sms,
+          countif(consentement_postal = 1)      as optin_postal
+      from `ikks-data-lab.mart_gold_core.dim_customers`
+      group by marketing_optin_status
+      order by nb_clients desc
+    pitfalls:
+      - >-
+        Les colonnes d'identité sont hachées (`email_hash`, `nom_hash`) : aucune
+        donnée personnelle en clair n'est disponible, et c'est volontaire (RGPD).
+      - >-
+        Un consentement à 0 et un consentement absent (null) ne veulent pas dire
+        la même chose juridiquement.
+    related: [engagement_marketing, clients_actifs_12m]
+
+  # ============================================================= ESHOP / WEB
+  - id: ca_eshop_ttc
+    label: Chiffre d'affaires eshop TTC
+    domain: web
+    definition: >-
+      CA TTC des commandes eshop valides (frais de port inclus), source SFCC.
+      Périmètre distinct du CA magasin : c'est le KPI de référence du e-commerce.
+    formula: sum(revenue_incl_tax)
+    unit: EUR
+    grain_source: 1 ligne par (jour, site, canal, devise, pays, moyen de paiement, type client)
+    primary_source: agg_sfcc_sales_daily
+    relation: ikks-data-lab.mart_gold_web.agg_sfcc_sales_daily
+    partition_column: order_date
+    sql: |
+      select
+          date_trunc(order_date, month)                                  as mois,
+          sum(revenue_incl_tax)                                          as ca_eshop_ttc_eur,
+          sum(net_sales_excl_tax)                                        as ca_eshop_net_ht_eur,
+          sum(orders)                                                    as commandes,
+          sum(units)                                                     as unites,
+          safe_divide(sum(revenue_incl_tax), nullif(sum(orders), 0))     as panier_moyen_ttc_eur,
+          safe_divide(
+              sum(refunded_amount_incl_tax),
+              nullif(sum(gross_revenue_incl_tax), 0)
+          )                                                              as taux_ca_rembourse
+      from `ikks-data-lab.mart_gold_web.agg_sfcc_sales_daily`
+      where order_date >= date_trunc(date_sub(current_date(), interval 12 month), month)
+        and currency = 'EUR'
+      group by mois
+      order by mois
+    pitfalls:
+      - >-
+        La table est ventilée par `currency` : sommer sans filtrer mélange les
+        devises. Filtrer `currency = 'EUR'` ou ventiler par devise.
+      - >-
+        `revenue_incl_tax` inclut les frais de port. Pour un CA marchandise
+        comparable au magasin, utiliser `merchandise_revenue`.
+      - >-
+        Les commandes annulées (`cancelled_orders`) sont hors CA, mais les
+        remboursements (`refunded_amount_incl_tax`) sont rattachés au jour de la
+        commande : un mois clôturé peut donc encore bouger.
+    related: [ca_net_ttc, panier_moyen_eshop, taux_conversion_eshop]
+
+  - id: panier_moyen_eshop
+    label: Panier moyen eshop (AOV)
+    domain: web
+    definition: >-
+      CA TTC eshop divisé par le nombre de commandes valides sur la même période
+      et le même périmètre.
+    formula: sum(revenue_incl_tax) / sum(orders)
+    unit: EUR
+    grain_source: 1 ligne par (jour, site, canal, devise, pays, moyen de paiement, type client)
+    primary_source: agg_sfcc_sales_daily
+    relation: ikks-data-lab.mart_gold_web.agg_sfcc_sales_daily
+    partition_column: order_date
+    sql: |
+      select
+          date_trunc(order_date, month)                              as mois,
+          customer_type,
+          sum(orders)                                                as commandes,
+          safe_divide(sum(revenue_incl_tax), nullif(sum(orders), 0)) as panier_moyen_ttc_eur,
+          safe_divide(sum(units), nullif(sum(orders), 0))            as unites_par_commande,
+          avg(discounted_orders_share)                               as part_commandes_remisees
+      from `ikks-data-lab.mart_gold_web.agg_sfcc_sales_daily`
+      where order_date >= date_trunc(date_sub(current_date(), interval 12 month), month)
+        and currency = 'EUR'
+      group by mois, customer_type
+      order by mois, commandes desc
+    pitfalls:
+      - >-
+        Ne jamais moyenner `avg_order_value` : c'est déjà un ratio par jour et par
+        maille, la moyenne de ratios diverge du ratio global.
+      - Le panier eshop n'est pas comparable au panier magasin (périmètres différents).
+    related: [ca_eshop_ttc, panier_moyen]
+
+  - id: taux_conversion_eshop
+    label: Taux de conversion eshop
+    domain: web
+    definition: >-
+      Part des sessions GA4 ayant abouti à une transaction. Mesure web, à ne pas
+      confondre avec un taux de conversion calculé sur les commandes SFCC.
+    formula: sum(sessions_with_transaction) / sum(sessions)
+    unit: ratio
+    grain_source: 1 ligne par (jour, appareil, type utilisateur, canal, pays, identifié)
+    primary_source: fct_ga4_eshop_funnel
+    relation: ikks-data-lab.mart_gold_web.fct_ga4_eshop_funnel
+    partition_column: session_date
+    sql: |
+      select
+          date_trunc(session_date, month)                                       as mois,
+          device_category,
+          sum(sessions)                                                         as sessions,
+          sum(sessions_with_transaction)                                        as sessions_converties,
+          safe_divide(
+              sum(sessions_with_transaction),
+              nullif(sum(sessions), 0)
+          )                                                                     as taux_conversion,
+          safe_divide(sum(total_purchase_revenue), nullif(sum(sessions), 0))    as ca_par_session_eur
+      from `ikks-data-lab.mart_gold_web.fct_ga4_eshop_funnel`
+      where session_date >= date_trunc(date_sub(current_date(), interval 6 month), month)
+      group by mois, device_category
+      order by mois, sessions desc
+    pitfalls:
+      - >-
+        GA4 ne mesure que le trafic consenti : les volumes sont inférieurs à la
+        réalité, et le taux de conversion est mécaniquement biaisé à la hausse.
+      - >-
+        `identified_users` est une dimension du grain, pas une mesure : la
+        sommer n'a aucun sens.
+      - Additionner les sessions de plusieurs mailles ne redonne pas les sessions uniques.
+    related: [funnel_eshop, ca_eshop_ttc]
+
+  - id: funnel_eshop
+    label: Tunnel de conversion eshop
+    domain: web
+    definition: >-
+      Volumes de sessions à chaque étape du tunnel eshop (page produit, ajout au
+      panier, panier, livraison, paiement, transaction) et taux de passage.
+    formula: sessions_with_<etape> / sessions
+    unit: ratio
+    grain_source: 1 ligne par (jour, appareil, type utilisateur, canal, pays, identifié)
+    primary_source: fct_ga4_eshop_funnel
+    relation: ikks-data-lab.mart_gold_web.fct_ga4_eshop_funnel
+    partition_column: session_date
+    sql: |
+      select
+          sum(sessions)                                                          as sessions,
+          safe_divide(sum(sessions_with_pdp), sum(sessions))                     as taux_vue_produit,
+          safe_divide(sum(sessions_with_add_to_cart), sum(sessions))             as taux_ajout_panier,
+          safe_divide(sum(sessions_with_cart_page), sum(sessions))               as taux_vue_panier,
+          safe_divide(sum(sessions_with_shipping), sum(sessions))                as taux_livraison,
+          safe_divide(sum(sessions_with_payment), sum(sessions))                 as taux_paiement,
+          safe_divide(sum(sessions_with_transaction), sum(sessions))             as taux_achat,
+          safe_divide(
+              sum(sessions_with_transaction),
+              nullif(sum(sessions_with_add_to_cart), 0)
+          )                                                                      as conversion_apres_panier
+      from `ikks-data-lab.mart_gold_web.fct_ga4_eshop_funnel`
+      where session_date >= date_sub(current_date(), interval 30 day)
+    pitfalls:
+      - >-
+        Les étapes ne sont pas strictement emboîtées : une session peut atteindre
+        le paiement sans passer par la page panier. Un taux d'étape peut donc
+        remonter d'une étape à l'autre.
+      - >-
+        Pour un affichage en entonnoir, `fct_ga4_eshop_funnel_steps` donne déjà le
+        format long (1 ligne par étape).
+    related: [taux_conversion_eshop, ca_eshop_ttc]
+
+  # ============================================================ MEDIA / ACQUISITION
+  - id: roas_media
+    label: ROAS media
+    domain: marketing
+    definition: >-
+      Retour sur investissement publicitaire : CA attribué en last click par GA4
+      rapporté à la dépense media du même canal et du même jour.
+    formula: sum(revenue) / sum(cost)
+    unit: ratio
+    grain_source: 1 ligne par (jour, groupe de canaux)
+    primary_source: agg_marketing_channel_daily
+    relation: ikks-data-lab.mart_gold_marketing.agg_marketing_channel_daily
+    partition_column: activity_date
+    sql: |
+      select
+          date_trunc(activity_date, month)                            as mois,
+          channel_grouping,
+          sum(cost)                                                   as depense_eur,
+          sum(revenue)                                                as ca_attribue_ga4_eur,
+          safe_divide(sum(revenue), nullif(sum(cost), 0))              as roas,
+          safe_divide(sum(cost), nullif(sum(clicks), 0))               as cpc_eur,
+          safe_divide(sum(transactions), nullif(sum(sessions), 0))     as taux_conversion
+      from `ikks-data-lab.mart_gold_marketing.agg_marketing_channel_daily`
+      where activity_date >= date_trunc(date_sub(current_date(), interval 6 month), month)
+        and has_media_spend
+      group by mois, channel_grouping
+      order by mois, depense_eur desc
+    pitfalls:
+      - >-
+        Numérateur GA4 (last click, trafic consenti) et dénominateur facturé par
+        les régies : le ROAS est un indicateur de pilotage, pas une mesure
+        comptable de rentabilité.
+      - >-
+        Sans le filtre `has_media_spend`, les canaux gratuits (organique, direct)
+        entrent avec un coût nul et rendent le ROAS infini ou non interprétable.
+      - Le last click ignore la contribution des canaux amont (display, social).
+    related: [cout_acquisition_client, ca_eshop_ttc]
+
+  - id: cout_acquisition_client
+    label: Coût d'acquisition client (CAC)
+    domain: marketing
+    definition: >-
+      Dépense media divisée par le nombre de clients réellement nouveaux côté
+      SFCC (première commande observée ce jour-là sur ce canal).
+    formula: sum(cost) / sum(new_customers)
+    unit: EUR
+    grain_source: 1 ligne par (jour, groupe de canaux)
+    primary_source: agg_marketing_channel_customers_daily
+    relation: ikks-data-lab.mart_gold_marketing.agg_marketing_channel_customers_daily
+    partition_column: activity_date
+    sql: |
+      select
+          date_trunc(activity_date, month)                                   as mois,
+          channel_grouping,
+          sum(cost)                                                          as depense_eur,
+          sum(new_customers)                                                 as nouveaux_clients,
+          safe_divide(sum(cost), nullif(sum(new_customers), 0))              as cac_eur,
+          safe_divide(sum(revenue_incl_tax), nullif(sum(orders), 0))         as panier_moyen_eur,
+          safe_divide(sum(new_customers), nullif(sum(customers), 0))         as part_nouveaux
+      from `ikks-data-lab.mart_gold_marketing.agg_marketing_channel_customers_daily`
+      where activity_date >= date_trunc(date_sub(current_date(), interval 6 month), month)
+        and has_media_spend
+      group by mois, channel_grouping
+      order by mois, depense_eur desc
+    pitfalls:
+      - >-
+        « Nouveau » s'entend dans la profondeur d'historique SFCC : un client
+        ancien en magasin peut être compté comme nouveau sur le web.
+      - >-
+        Les commandes invité sont exclues du décompte des clients, ce qui
+        surestime le CAC sur les canaux à fort taux d'achat sans compte.
+      - >-
+        À comparer à la CLTV pour juger de la rentabilité, en gardant en tête que
+        les deux ne couvrent pas le même périmètre client.
+    related: [roas_media, cltv, recrutement_clients]
+
+  # ==================================================================== STOCK
+  - id: stock_valorise
+    label: Stock valorisé
+    domain: stock
+    definition: >-
+      Valeur du stock courant au dernier snapshot, au prix d'achat (valeur
+      d'immobilisation) et au prix de vente public (potentiel de CA).
+    formula: sum(quantité × cost) et sum(quantité × retail_price)
+    unit: EUR
+    grain_source: 1 ligne par maille produit/saison/cycle de vie
+    primary_source: agg_stock_position
+    relation: ikks-data-lab.mart_gold_retail.agg_stock_position
+    sql: |
+      select
+          season_label,
+          lifecycle_status,
+          sum(stock_pcs)                                                    as pieces,
+          round(sum(stock_value_pa_eur))                                    as valeur_achat_eur,
+          round(sum(stock_value_pv_eur))                                    as valeur_vente_eur,
+          safe_divide(sum(stock_value_pv_eur), nullif(sum(stock_pcs), 0))   as prix_moyen_eur,
+          max(stock_snapshot_date)                                          as snapshot
+      from `ikks-data-lab.mart_gold_retail.agg_stock_position`
+      group by season_label, lifecycle_status
+      order by valeur_achat_eur desc
+    pitfalls:
+      - >-
+        Photographie à une date, jamais un flux : ne pas sommer plusieurs
+        snapshots et toujours afficher `stock_snapshot_date` à côté du chiffre.
+      - >-
+        La valeur au prix de vente est un potentiel théorique plein tarif : elle
+        ignore les démarques à venir.
+      - >-
+        `stock_lines_season_mismatch` signale les lignes dont la saison n'a pas
+        été rapprochée : les vérifier avant une analyse par saison.
+    related: [sell_through, risque_rupture, stock_disponible]
+
+  - id: sell_through
+    label: Taux d'écoulement (sell-through)
+    domain: stock
+    definition: >-
+      Part de l'offre mise à disposition déjà vendue, par magasin et par saison :
+      unités vendues rapportées au total vendu plus stock restant.
+    formula: total_units_sold / (total_units_sold + stock_quantity)
+    unit: ratio
+    grain_source: 1 ligne par (magasin, saison)
+    primary_source: agg_store_sell_through
+    relation: ikks-data-lab.mart_gold_retail.agg_store_sell_through
+    sql: |
+      select
+          season,
+          banner,
+          count(distinct store_key)                                             as magasins,
+          sum(total_units_sold)                                                 as unites_vendues,
+          sum(stock_quantity)                                                   as stock_restant,
+          safe_divide(
+              sum(total_units_sold),
+              nullif(sum(total_units_sold) + sum(stock_quantity), 0)
+          )                                                                     as sell_through,
+          round(avg(days_to_stockout), 1)                                       as jours_avant_rupture_moyen,
+          max(stock_snap_date)                                                  as snapshot
+      from `ikks-data-lab.mart_gold_retail.agg_store_sell_through`
+      where season is not null
+      group by season, banner
+      order by unites_vendues desc
+      limit 50
+    pitfalls:
+      - >-
+        Les unités vendues couvrent le cycle de vie complet du magasin, pas une
+        période : ce KPI ne se calcule pas « sur le mois dernier ».
+      - >-
+        Recalculer le taux à partir des sommes, jamais en moyennant
+        `sell_through_rate` (moyenne de ratios).
+      - >-
+        Un magasin ouvert récemment a un sell-through faible sans problème
+        d'écoulement : croiser avec `days_since_first_purchase`.
+    related: [stock_valorise, risque_rupture, velocite_produit]
+
+  - id: risque_rupture
+    label: Risque de rupture
+    domain: stock
+    definition: >-
+      Nombre de jours avant rupture estimé par SKU et par magasin : stock
+      disponible divisé par la vitesse d'écoulement observée.
+    formula: stock total (magasin + transit) / velocity_units_per_day
+    unit: jours
+    grain_source: 1 ligne par (magasin, article, coloris, taille)
+    primary_source: agg_product_stockout_by_store
+    relation: ikks-data-lab.mart_gold_retail.agg_product_stockout_by_store
+    sql: |
+      select
+          store_name,
+          product_name,
+          size_label,
+          stock_available_quantity                as stock_disponible,
+          total_units_sold                        as unites_vendues,
+          round(velocity_units_per_day, 3)        as vitesse_jour,
+          round(days_to_stockout, 1)              as jours_avant_rupture,
+          round(sell_through_rate, 3)             as sell_through,
+          stock_snapshot_date                     as snapshot
+      from `ikks-data-lab.mart_gold_retail.agg_product_stockout_by_store`
+      where days_to_stockout is not null
+        and days_to_stockout < 14
+        and velocity_units_per_day > 0.1
+      order by days_to_stockout
+      limit 100
+    pitfalls:
+      - >-
+        La vitesse est calculée sur tout l'historique du SKU : elle lisse la
+        saisonnalité et sous-estime le risque en pic de vente.
+      - >-
+        `days_to_stockout` est nul quand la vitesse est nulle ou le stock inconnu,
+        ce qui n'est pas un risque nul : ces lignes doivent être traitées à part.
+      - >-
+        Le stock en transit est compté comme disponible : la rupture réelle en
+        rayon peut survenir plus tôt.
+    related: [sell_through, stock_disponible, velocite_produit]
+
+  - id: stock_disponible
+    label: Stock disponible en pièces
+    domain: stock
+    definition: >-
+      Quantités en stock au dernier snapshot Inetum, ventilées entre magasin,
+      transit et entrepôt e-commerce.
+    formula: sum(quantity) = sum(retail_quantity + transit_quantity + orli_quantity)
+    unit: pièces
+    grain_source: 1 ligne par (lieu, article, coloris, taille)
+    primary_source: fct_inetum__inventory_position
+    relation: ikks-data-lab.mart_gold_inetum.fct_inetum__inventory_position
+    partition_column: snap_date
+    sql: |
+      select
+          max(snap_date)                                    as snapshot,
+          countif(is_eshop_stock)                           as lignes_eshop,
+          sum(quantity)                                     as pieces_totales,
+          sum(retail_quantity)                              as pieces_magasin,
+          sum(transit_quantity)                             as pieces_transit,
+          sum(if(is_eshop_stock, quantity, 0))              as pieces_eshop,
+          round(sum(quantity * cost))                       as valeur_achat_eur,
+          round(sum(quantity * retail_price))               as valeur_vente_eur
+      from `ikks-data-lab.mart_gold_inetum.fct_inetum__inventory_position`
+    pitfalls:
+      - >-
+        Cette table ne contient que le snapshot le plus récent. Pour une
+        évolution, utiliser `fct_inetum__inventory_snapshot_history` en filtrant
+        `snap_date`.
+      - >-
+        Les colis « toutes tailles » sont explosés en déclinaisons : les
+        quantités par taille sont estimées, pas comptées.
+      - >-
+        `quantity` est toujours strictement positif : l'absence de ligne signifie
+        stock nul, ce qui interdit de conclure sur une rupture par simple lecture.
+    related: [stock_valorise, risque_rupture]
+
+  # ====================================================================== OMS
+  - id: part_ship_from_store
+    label: Part du ship from store
+    domain: oms
+    definition: >-
+      Part des commandes eshop expédiées intégralement depuis un magasin, plutôt
+      que depuis l'entrepôt central.
+    formula: countif(is_ship_from_store) / count(*)
+    unit: ratio
+    grain_source: 1 ligne par commande expédiée
+    primary_source: fct_proximis__ship_from_store_orders
+    relation: ikks-data-lab.mart_gold_oms.fct_proximis__ship_from_store_orders
+    partition_column: order_date
+    sql: |
+      select
+          date_trunc(order_date, month)                                      as mois,
+          count(*)                                                           as commandes,
+          countif(is_ship_from_store)                                        as dont_ship_from_store,
+          countif(origin_type = 'mixed')                                     as dont_mixtes,
+          safe_divide(countif(is_ship_from_store), nullif(count(*), 0))       as part_ship_from_store,
+          round(sum(if(is_ship_from_store, order_amount_total, 0)))           as ca_ship_from_store_eur,
+          round(sum(order_amount_total))                                     as ca_total_eur,
+          count(distinct shipping_store_code)                                as magasins_expediteurs
+      from `ikks-data-lab.mart_gold_oms.fct_proximis__ship_from_store_orders`
+      where order_date >= date_trunc(date_sub(current_date(), interval 12 month), month)
+        and not is_order_canceled
+      group by mois
+      order by mois desc
+    pitfalls:
+      - >-
+        `is_ship_from_store` n'est vrai que si *tous* les colis partent du
+        magasin. Les commandes mixtes sont dans `origin_type = 'mixed'` et ne
+        doivent pas être oubliées.
+      - >-
+        Le CA de cette table est au grain commande : ne pas le comparer au CA
+        `fct_sales`, qui est celui des caisses physiques.
+      - Les commandes annulées doivent être exclues explicitement.
+    related: [delai_expedition, ca_eshop_ttc]
+
+  - id: delai_expedition
+    label: Délai d'expédition
+    domain: oms
+    definition: >-
+      Nombre de jours entre la création de la commande et l'expédition du premier
+      colis.
+    formula: date_diff(date(first_shippingdate), date(ordercreationdate), day)
+    unit: jours
+    grain_source: 1 ligne par commande expédiée
+    primary_source: fct_proximis__ship_from_store_orders
+    relation: ikks-data-lab.mart_gold_oms.fct_proximis__ship_from_store_orders
+    partition_column: order_date
+    sql: |
+      select
+          date_trunc(order_date, month)                                        as mois,
+          origin_type,
+          count(*)                                                             as commandes,
+          round(avg(date_diff(date(first_shippingdate), date(ordercreationdate), day)), 2)
+                                                                               as delai_moyen_jours,
+          approx_quantiles(
+              date_diff(date(first_shippingdate), date(ordercreationdate), day), 100
+          )[offset(50)]                                                        as delai_median_jours,
+          countif(date_diff(date(first_shippingdate), date(ordercreationdate), day) > 3)
+                                                                               as expeditions_tardives
+      from `ikks-data-lab.mart_gold_oms.fct_proximis__ship_from_store_orders`
+      where order_date >= date_trunc(date_sub(current_date(), interval 12 month), month)
+        and not is_order_canceled
+        and first_shippingdate is not null
+      group by mois, origin_type
+      order by mois, commandes desc
+    pitfalls:
+      - >-
+        Le délai est en jours calendaires : un pic le lundi reflète les commandes
+        du week-end, pas une dégradation du service.
+      - >-
+        La moyenne est tirée par quelques commandes très tardives. Toujours
+        donner la médiane à côté.
+      - >-
+        Les commandes sans `first_shippingdate` (jamais expédiées) sont exclues :
+        les compter séparément, c'est un signal de rupture ou d'annulation.
+    related: [part_ship_from_store]
+
+  # ================================================================ QUALITÉ
+  - id: coherence_kpi
+    label: Cohérence des KPI entre marts
+    domain: dq
+    definition: >-
+      Contrôle de réconciliation : chaque KPI canonique est recalculé depuis
+      chaque mart susceptible de l'exposer, et l'écart est comparé à une
+      tolérance de 0,5 %.
+    formula: abs(value - baseline_value) / baseline_value <= tolerance_pct
+    unit: ratio
+    grain_source: 1 ligne par (période, KPI, table source)
+    primary_source: dq_kpi_reconciliation
+    relation: ikks-data-lab.mart_gold_dq.dq_kpi_reconciliation
+    sql: |
+      select
+          period,
+          kpi_name,
+          source_table,
+          value,
+          baseline_value,
+          diff_pct,
+          is_consistent
+      from `ikks-data-lab.mart_gold_dq.dq_kpi_reconciliation`
+      where not is_consistent
+      order by period desc, abs(diff_pct) desc
+      limit 50
+    pitfalls:
+      - >-
+        À consulter avant de communiquer un chiffre de CA : si la réconciliation
+        est en échec sur la période, le chiffre est suspect.
+    related: [ca_net_ttc, nb_tickets]
