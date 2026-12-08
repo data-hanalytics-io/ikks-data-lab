@@ -1,0 +1,47 @@
+version: 2
+
+sources:
+  - name: cosmos
+    description: |
+      Sources brutes Cosmos dans le dataset `raw` : alertes retour en
+      stock du site ikks.com. Un client s'inscrit sur un SKU en rupture,
+      Cosmos lui envoie un email quand l'article revient.
+      Exports empilés à chaque chargement (`ingest_ts`, `source_file`).
+    database: "{{ var('gcp_project') }}"
+    schema: "{{ var('raw_dataset') }}"
+    loader: cosmos
+    loaded_at_field: ingest_ts
+    freshness:
+      warn_after: { count: 36, period: hour }
+      error_after: { count: 72, period: hour }
+    meta:
+      owner: "data-team@ikks.com"
+      medallion_layer: bronze
+      contains_pii: true
+    tags: ["bronze", "domain:web", "source:cosmos"]
+    tables:
+      - name: customer
+        identifier: cosmos_customer
+        description: |
+          Clients Cosmos (1 email par ligne, `id` = email). `optout`
+          toujours à `false`. Ne couvre pas tous les abonnés : non utilisé
+          en aval pour l'instant.
+      - name: product
+        identifier: cosmos_product
+        description: |
+          Compteur d'abonnements par SKU (`sitescount` = `ikks_com`).
+          Recalculable depuis `subscription` : non utilisé en aval.
+      - name: subscription
+        identifier: cosmos_subscription
+        description: |
+          Abonnements aux alertes retour en stock : 1 ligne par
+          email x SKU x locale x devise. `eventhistory` (JSON) porte
+          l'historique des inscriptions et des emails envoyés.
+        columns:
+          - name: id
+            description: "Identifiant de l'abonnement (contient l'email : PII)."
+            data_tests: [ not_null ]
+          - name: productid
+            description: "SKU SFCC `MODELE-COULEUR-TAILLE`."
+          - name: eventhistory
+            description: "Historique JSON `{events: [{name, date}]}`."

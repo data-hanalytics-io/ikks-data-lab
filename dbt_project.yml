@@ -130,6 +130,8 @@ models:
         +tags: ["domain:marketing", "source:salesforce"]
       orce:
         +tags: ["domain:retail", "source:orce"]
+      cosmos:
+        +tags: ["domain:web", "source:cosmos"]
 
     1_intermediate:
       +materialized: ephemeral
@@ -143,6 +145,7 @@ models:
     # `models/2_marts/retail/`    -> `<env>_gold_retail`
     # `models/2_marts/crm/`       -> `<env>_gold_crm`
     # `models/2_marts/marketing/` -> `<env>_gold_marketing`
+    # `models/2_marts/web/`       -> `<env>_gold_web`
     # ========================================================================
     2_marts:
       +materialized: table
@@ -161,6 +164,9 @@ models:
       crm:
         +schema: gold_crm
         +tags: ["gold", "domain:crm"]
+      web:
+        +schema: gold_web
+        +tags: ["gold", "domain:web"]
       # Réconciliation KPI cross-marts (data quality observability).
       # Materialisé en table pour exposition BI; pas de tag `tier-1` (ne casse
       # pas le build prod si déconnecté).

@@ -1,0 +1,72 @@
+version: 2
+
+models:
+  - name: int_web__cosmos_alert_events
+    description: |
+      **Couche silver / intermediate** (`ephemeral`).
+      Déplie l'historique JSON des abonnements Cosmos
+      (`stg_cosmos__subscriptions`).
+
+      Grain : 1 ligne par événement (`subscription_id` x `event_position`).
+      Consommé par `fct_cosmos_alerts` et `agg_cosmos_alerts_daily`.
+    config:
+      tags: ["silver", "intermediate", "domain:web"]
+    meta:
+      medallion_layer: silver
+      owner: "data-team@ikks.com"
+      tier: "tier-2"
+      contains_pii: true
+    columns:
+      - name: subscription_id
+        description: "Identifiant de l'abonnement Cosmos (contient l'email)."
+        data_type: string
+      - name: customer_email_hash
+        description: "SHA-256 de l'email."
+        data_type: string
+      - name: sku
+        description: "SKU SFCC."
+        data_type: string
+      - name: ref_color
+        description: "Référence couleur, SKU sans la taille."
+        data_type: string
+      - name: event_position
+        description: "Position de l'événement dans l'historique (0 = premier)."
+        data_type: int64
+      - name: event_name
+        description: "Type d'événement Cosmos."
+        data_type: string
+      - name: event_at
+        description: "Horodatage de l'événement (UTC)."
+        data_type: timestamp
+
+  - name: int_web__cosmos_product_attributes
+    description: |
+      **Couche silver / intermediate** (`ephemeral`).
+      Attributs produit des SKU Cosmos, repris à l'identique de
+      `fct_sfcc_orders` (ikks-dbt-pipeline) depuis les tables de prod
+      `dim_sfcc_products`, `dim_inetum__products`,
+      `fct_inetum__inventory_snapshot_history` (J-1, `WAREHOUSE`) et
+      `stg_sfcc__product_images_by_article`.
+
+      Grain : 1 ligne par `sku`.
+      Consommé par `fct_cosmos_alerts` et `agg_cosmos_alerts_daily`.
+    config:
+      tags: ["silver", "intermediate", "domain:web"]
+    meta:
+      medallion_layer: silver
+      owner: "data-team@ikks.com"
+      tier: "tier-2"
+      contains_pii: false
+    columns:
+      - name: sku
+        description: "SKU SFCC (grain)."
+        data_type: string
+      - name: product_id
+        description: "Identifiant produit SFCC. NULL si le SKU n'est pas au catalogue SFCC."
+        data_type: string
+      - name: gender_category
+        description: "Genre catalogue, repli sur la 1re lettre du code article (même règle que `fct_sfcc_orders`)."
+        data_type: string
+      - name: drop_season
+        description: "PERMANENT / TEST & REACT 26 / SEASONAL (même règle que `fct_sfcc_orders`)."
+        data_type: string

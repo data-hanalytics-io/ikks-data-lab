@@ -1,0 +1,206 @@
+version: 2
+
+# Attributs produit des marts Cosmos : mêmes noms, sources et définitions
+# que `mart_gold_web.fct_sfcc_orders` (ikks-dbt-pipeline), valeurs
+# actuelles et non historisées. Seules les colonnes propres à Cosmos et
+# les attributs les plus utilisés sont détaillés ci-dessous.
+
+models:
+
+  - name: fct_cosmos_alerts
+    description: |
+      **Alertes retour en stock Cosmos - couche gold / domaine web.**
+
+      Grain : 1 ligne par abonnement Cosmos (email x SKU x locale x devise).
+      Statut à la dernière photo Cosmos, historique des emails résumé,
+      attributs produit identiques à `fct_sfcc_orders`.
+    config:
+      tags: ["gold", "mart", "domain:web", "kimball:fact"]
+    meta:
+      medallion_layer: gold
+      owner: "data-team@ikks.com"
+      tier: "tier-2"
+      contains_pii: true
+      grain: "1 ligne = 1 abonnement Cosmos"
+    data_tests:
+      - dbt_utils.expression_is_true:
+          expression: "not is_active_alert or first_back_in_stock_email_at is null or last_subscribed_at >= first_back_in_stock_email_at"
+          severity: warn
+    columns:
+      - name: subscription_key
+        description: "SHA-256 de l'identifiant Cosmos de l'abonnement (grain)."
+        data_type: string
+        data_tests: [ not_null, unique ]
+      - name: customer_email_hash
+        description: "SHA-256 de l'email en minuscules (jointure `fct_sfcc_orders.customer_email_hash`)."
+        data_type: string
+        meta: { contains_pii: true, hash: sha256 }
+      - name: locale
+        description: "Langue de l'abonnement."
+        data_type: string
+      - name: currency
+        description: "Devise du site."
+        data_type: string
+      - name: subscription_status
+        description: "Statut Cosmos (`subscribed`, `unsubscribed`)."
+        data_type: string
+      - name: is_active_alert
+        description: "Alerte en attente à la dernière photo Cosmos : ni email de retour en stock, ni expiration."
+        data_type: boolean
+      - name: first_subscribed_at
+        description: "Première inscription (UTC)."
+        data_type: timestamp
+      - name: first_subscribed_date
+        description: "Date UTC de la première inscription (partition)."
+        data_type: date
+        data_tests: [ not_null ]
+      - name: last_subscribed_at
+        description: "Dernière inscription (UTC)."
+        data_type: timestamp
+      - name: subscribed_days
+        description: "Nombre de jours distincts avec une inscription (réinscriptions)."
+        data_type: int64
+      - name: first_back_in_stock_email_at
+        description: "Premier email « retour en stock » (UTC). NULL si jamais envoyé."
+        data_type: timestamp
+      - name: days_to_back_in_stock
+        description: "Jours entre la première inscription et le premier email « retour en stock »."
+        data_type: int64
+      - name: back_in_stock_emails_sent
+        description: "Emails « retour en stock » envoyés."
+        data_type: int64
+      - name: coming_soon_emails_sent
+        description: "Emails « bientôt disponible » envoyés."
+        data_type: int64
+      - name: expiry_warning_emails_sent
+        description: "Emails d'avertissement avant expiration envoyés."
+        data_type: int64
+      - name: expired_emails_sent
+        description: "Emails d'expiration envoyés."
+        data_type: int64
+      - name: emails_sent_count
+        description: "Compteur d'emails envoyés selon Cosmos."
+        data_type: int64
+      - name: unsubscribed_at
+        description: "Dernière désinscription (UTC)."
+        data_type: timestamp
+      - name: expired_at
+        description: "Expiration de l'alerte (UTC)."
+        data_type: timestamp
+      - name: last_event_at
+        description: "Dernier événement de l'historique (UTC)."
+        data_type: timestamp
+      - name: cosmos_snapshot_at
+        description: "Horodatage d'ingestion de la photo Cosmos utilisée."
+        data_type: timestamp
+      - name: sku
+        description: "SKU SFCC `MODELE-COULEUR-TAILLE` (jointure `fct_sfcc_orders.sku`)."
+        data_type: string
+        data_tests: [ not_null ]
+      - name: ref_color
+        description: "Référence couleur, SKU sans la taille (jointure `fct_sfcc_orders.ref_color`)."
+        data_type: string
+      - name: lifecycle_status
+        description: "Statut de cycle de vie Inetum (comme `fct_sfcc_orders`)."
+        data_type: string
+      - name: retail_price
+        description: "Prix de vente catalogue Inetum."
+        data_type: numeric
+      - name: product_image_url
+        description: "Image catalogue SFCC par article x coloris."
+        data_type: string
+      - name: stock_entrepot_quantity
+        description: "Stock entrepôt commun du SKU à J-1. Attribut répété : ne pas sommer sur plusieurs lignes du même SKU."
+        data_type: numeric
+      - name: _mart_built_at
+        description: "Audit : horodatage de construction du mart."
+        data_type: timestamp
+
+  - name: agg_cosmos_alerts_daily
+    description: |
+      **Volumes d'alertes retour en stock - couche gold / domaine web.**
+
+      Grain : 1 ligne par `sku` x `alert_date` (date UTC, alignée sur
+      `fct_sfcc_orders.order_date`). Attributs produit identiques à
+      `fct_sfcc_orders` : utilisable seul dans Looker Studio, au niveau
+      SKU ou RC.
+
+      Flux (`alerts`, `back_in_stock_emails_sent`…) : sommables sur toute
+      période. Stock (`active_alerts`) : porté par la seule ligne
+      `is_active_alerts_snapshot`, à la veille de la dernière photo
+      Cosmos ; sommable tant que la période contient cette date.
+    config:
+      tags: ["gold", "mart", "domain:web", "kimball:aggregate"]
+    meta:
+      medallion_layer: gold
+      owner: "data-team@ikks.com"
+      tier: "tier-2"
+      contains_pii: false
+      grain: "1 ligne = 1 SKU x 1 jour"
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: ["alert_date", "sku"]
+      - dbt_utils.expression_is_true:
+          expression: "alerts_new <= alerts and alert_customers <= alerts"
+      - dbt_utils.expression_is_true:
+          expression: "(active_alerts is null) = (not is_active_alerts_snapshot)"
+    columns:
+      - name: alert_date
+        description: "Date UTC des événements."
+        data_type: date
+        data_tests: [ not_null ]
+      - name: alerts
+        description: "Abonnements distincts inscrits ce jour-là, réinscriptions incluses. Métrique « Alertes »."
+        data_type: int64
+      - name: alerts_new
+        description: "Abonnements dont c'est la toute première inscription."
+        data_type: int64
+      - name: alert_customers
+        description: "Clients distincts (email hashé) inscrits ce jour-là."
+        data_type: int64
+      - name: back_in_stock_emails_sent
+        description: "Emails « retour en stock » envoyés (`inStockEmailSent`)."
+        data_type: int64
+      - name: coming_soon_emails_sent
+        description: "Emails « bientôt disponible » envoyés (`comingSoonEmailSent`)."
+        data_type: int64
+      - name: expiry_warning_emails_sent
+        description: "Emails d'avertissement avant expiration (`warnEmailSent`)."
+        data_type: int64
+      - name: expired_emails_sent
+        description: "Emails d'expiration de l'alerte (`expiredEmailSent`)."
+        data_type: int64
+      - name: alerts_unsubscribed
+        description: "Désinscriptions (`unsubscribed`)."
+        data_type: int64
+      - name: alerts_expired
+        description: "Alertes expirées (`expired`)."
+        data_type: int64
+      - name: active_alerts
+        description: "Alertes en attente à la dernière photo Cosmos. Renseigné uniquement sur la ligne `is_active_alerts_snapshot`, NULL ailleurs."
+        data_type: int64
+      - name: is_active_alerts_snapshot
+        description: "Ligne qui porte `active_alerts` (veille de la dernière photo Cosmos)."
+        data_type: boolean
+      - name: sku
+        description: "SKU SFCC `MODELE-COULEUR-TAILLE` (jointure `fct_sfcc_orders.sku`)."
+        data_type: string
+        data_tests: [ not_null ]
+      - name: ref_color
+        description: "Référence couleur, SKU sans la taille (jointure `fct_sfcc_orders.ref_color`)."
+        data_type: string
+      - name: lifecycle_status
+        description: "Statut de cycle de vie Inetum (comme `fct_sfcc_orders`)."
+        data_type: string
+      - name: retail_price
+        description: "Prix de vente catalogue Inetum."
+        data_type: numeric
+      - name: product_image_url
+        description: "Image catalogue SFCC par article x coloris."
+        data_type: string
+      - name: stock_entrepot_quantity
+        description: "Stock entrepôt commun du SKU à J-1. Attribut répété sur chaque jour : ne pas sommer."
+        data_type: numeric
+      - name: _mart_built_at
+        description: "Audit : horodatage de construction du mart."
+        data_type: timestamp

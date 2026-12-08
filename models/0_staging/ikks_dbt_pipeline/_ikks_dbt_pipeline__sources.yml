@@ -1,0 +1,63 @@
+version: 2
+
+# ===========================================================================
+# Tables de prod produites par le projet dbt `ikks-dbt-pipeline`, lues en
+# lecture seule pour enrichir les marts ikks-data-lab avec les mêmes
+# attributs produit que `mart_gold_web.fct_sfcc_orders`.
+# Aucun modèle n'est écrit dans ces datasets depuis ikks-data-lab.
+# Un renommage de colonne côté ikks-dbt-pipeline casse les modèles aval :
+# les tests de fraîcheur et de schéma le signalent.
+# ===========================================================================
+
+sources:
+  - name: pipeline_gold_web
+    description: "Marts web d'ikks-dbt-pipeline (`mart_gold_web`)."
+    database: "{{ var('gcp_project') }}"
+    schema: mart_gold_web
+    loader: ikks-dbt-pipeline
+    meta:
+      owner: "data-team@ikks.com"
+      medallion_layer: gold
+    tags: ["external:ikks-dbt-pipeline", "domain:web"]
+    tables:
+      - name: dim_sfcc_products
+        description: "Catalogue produit SFCC (1 ligne par `product_id` = SKU)."
+        loaded_at_field: _mart_built_at
+        freshness:
+          warn_after: { count: 36, period: hour }
+          error_after: { count: 72, period: hour }
+        columns:
+          - name: product_id
+            data_tests: [ not_null ]
+
+  - name: pipeline_gold_inetum
+    description: "Marts Inetum d'ikks-dbt-pipeline (`mart_gold_inetum`)."
+    database: "{{ var('gcp_project') }}"
+    schema: mart_gold_inetum
+    loader: ikks-dbt-pipeline
+    meta:
+      owner: "data-team@ikks.com"
+      medallion_layer: gold
+    tags: ["external:ikks-dbt-pipeline", "domain:retail"]
+    tables:
+      - name: dim_inetum__products
+        description: "Référentiel produit Inetum / Dotsoft : cycle de vie, saison commerciale, coût, taxonomie."
+      - name: fct_inetum__inventory_snapshot_history
+        description: "Photos de stock quotidiennes par SKU et lieu. `WAREHOUSE` = stock entrepôt commun."
+        loaded_at_field: snapshot_captured_at
+        freshness:
+          warn_after: { count: 36, period: hour }
+          error_after: { count: 72, period: hour }
+
+  - name: pipeline_silver_staging
+    description: "Staging d'ikks-dbt-pipeline (`prod_silver_staging`)."
+    database: "{{ var('gcp_project') }}"
+    schema: prod_silver_staging
+    loader: ikks-dbt-pipeline
+    meta:
+      owner: "data-team@ikks.com"
+      medallion_layer: silver
+    tags: ["external:ikks-dbt-pipeline", "domain:web"]
+    tables:
+      - name: stg_sfcc__product_images_by_article
+        description: "Image catalogue SFCC la plus récente par article x coloris."

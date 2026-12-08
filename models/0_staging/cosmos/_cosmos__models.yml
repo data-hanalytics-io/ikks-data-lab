@@ -1,0 +1,93 @@
+version: 2
+
+models:
+  # ====================================================================
+  # Couche silver / staging - source `cosmos`
+  # Vues taguées `silver`, `staging`, `domain:web`, `source:cosmos`.
+  # PII hashées en SHA-256.
+  # ====================================================================
+
+  - name: stg_cosmos__subscriptions
+    description: |
+      **Couche silver / staging** de `cosmos_subscription`.
+      Dernière version de chaque abonnement (exports empilés), types
+      castés, email hashé, SKU découpé en modèle / couleur / taille.
+
+      Alimente : `agg_cosmos_alerts_daily` (gold/web) via
+      `int_web__cosmos_alert_events`.
+    config:
+      tags: ["silver", "staging", "domain:web", "source:cosmos"]
+    meta:
+      medallion_layer: silver
+      source_table: cosmos_subscription
+      contains_pii: true
+      owner: "data-team@ikks.com"
+      tier: "tier-2"
+    columns:
+      - name: subscription_id
+        description: "Identifiant Cosmos de l'abonnement (grain). Contient l'email en clair."
+        data_type: string
+        meta: { contains_pii: true }
+        data_tests: [ not_null, unique ]
+      - name: customer_email_hash
+        description: "SHA-256 de l'email en minuscules."
+        data_type: string
+        meta: { contains_pii: true, hash: sha256 }
+      - name: sku
+        description: "SKU SFCC `MODELE-COULEUR-TAILLE`, même format que `fct_sfcc_orders.sku`."
+        data_type: string
+        data_tests: [ not_null ]
+      - name: ref_color
+        description: "Référence couleur, SKU sans la taille, même règle que `fct_sfcc_orders.ref_color` (l'article peut contenir `-OU`)."
+        data_type: string
+      - name: model_code
+        description: "Code modèle sans `-OU` (= `code_article` Dotsoft)."
+        data_type: string
+      - name: color_code
+        description: "Code couleur."
+        data_type: string
+      - name: size_code
+        description: "Code taille."
+        data_type: string
+      - name: locale
+        description: "Langue de l'abonnement (fr, es, nl, en, de)."
+        data_type: string
+      - name: currency
+        description: "Devise du site (EUR, GBP, CHF, USD)."
+        data_type: string
+      - name: subscription_status
+        description: "Statut Cosmos (`subscribed`, `unsubscribed`)."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              values: ["subscribed", "unsubscribed"]
+      - name: is_enabled
+        description: "Alerte encore active côté Cosmos."
+        data_type: boolean
+      - name: emails_sent_count
+        description: "Nombre d'emails envoyés pour cet abonnement."
+        data_type: int64
+      - name: subscribed_at
+        description: "Date de l'inscription courante (UTC)."
+        data_type: timestamp
+      - name: first_event_at
+        description: "Premier événement de l'historique (UTC)."
+        data_type: timestamp
+      - name: last_event_at
+        description: "Dernier événement de l'historique (UTC)."
+        data_type: timestamp
+      - name: event_history_json
+        description: "Historique JSON brut des événements."
+        data_type: string
+      - name: _source_file
+        description: "Audit : fichier d'export Cosmos d'origine."
+        data_type: string
+      - name: _ingested_at
+        description: "Audit : horodatage d'ingestion dans `raw` (`ingest_ts`)."
+        data_type: timestamp
+      - name: _dbt_invocation_id
+        description: "Audit : identifiant d'invocation dbt qui a produit la ligne."
+        data_type: string
+      - name: _stg_loaded_at
+        description: "Audit : horodatage du load staging."
+        data_type: timestamp
